@@ -1,0 +1,371 @@
+"""Bounded, UID-based, read-only IMAP access. No SMTP or mutation operations."""
+
+import base64
+import hashlib
+import json
+import re
+import ssl
+from contextlib import contextmanager, suppress
+from datetime import date, datetime
+from email import policy
+from email.parser import BytesParser
+from html.parser import HTMLParser
+
+from imapclient import IMAPClient
+from imapclient.exceptions import LoginError
+
+from .credentials import Credentials, load_credentials
+from .errors import MailError
+
+MAX_RAW_BYTES = 1024 * 1024
+MAX_HEADER_BYTES = 32 * 1024
+HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
+
+
+def clean(value: str, limit: int = 4000) -> str:
+    # Keep line breaks and tabs, remove terminal control characters.
+    return "".join(c for c in value if c in "\n\t" or ord(c) >= 32 and ord(c) != 127)[:limit]
+
+
+def validate_text(value: str, name: str, limit: int = 500, empty: bool = True) -> str:
+    if not isinstance(value, str) or len(value) > limit or (not empty and not value):
+        raise MailError(f"{name}: 올바른 길이의 문자열을 입력해 주세요.")
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise MailError(f"{name}: 제어 문자는 사용할 수 없습니다.")
+    return value
+
+
+def integer(value: int, name: str, minimum: int, maximum: int) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise MailError(f"{name}: {minimum}~{maximum} 범위의 정수를 입력해 주세요.")
+    return value
+
+
+def calendar_date(value: str | None) -> date | None:
+    if value is None:
+        return None
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise MailError("날짜는 YYYY-MM-DD 형식의 실제 날짜여야 합니다.") from None
+
+
+class _HTMLText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.hidden: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style", "head", "template"}:
+            self.hidden.append(tag)
+        if not self.hidden and tag in {"br", "p", "div", "li", "tr", "h1", "h2", "hr"}:
+            self.parts.append("\n")
+        if not self.hidden and tag in {"td", "th"}:
+            self.parts.append("\t")
+
+    def handle_endtag(self, tag):
+        if self.hidden:
+            if tag == self.hidden[-1]:
+                self.hidden.pop()
+            return
+        if tag in {"p", "div", "li", "tr", "h1", "h2"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def html_text(value: str) -> str:
+    parser = _HTMLText()
+    parser.feed(value)
+    text = "".join(parser.parts)
+    return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text).strip()
+
+
+def parse_mail(raw: bytes, max_chars: int = 20000) -> dict:
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    headers = {
+        "subject": clean(str(message.get("Subject", "")), 2000),
+        "from": clean(str(message.get("From", "")), 2000),
+        "to": clean(str(message.get("To", "")), 4000),
+        "date_header": clean(str(message.get("Date", "")), 200),
+        "message_id": clean(str(message.get("Message-ID", "")), 2000),
+    }
+    body = message.get_body(preferencelist=("plain", "html"))
+    text = ""
+    decoding_warning = False
+    if body is not None:
+        payload = body.get_payload(decode=True) or b""
+        charset = body.get_content_charset() or "utf-8"
+        try:
+            text = payload.decode(charset)
+        except (LookupError, UnicodeError):
+            text = payload.decode("utf-8", errors="replace")
+            decoding_warning = True
+        if body.get_content_type() == "text/html":
+            text = html_text(text)
+    attachments = []
+    for part in message.iter_attachments():
+        if part.get_content_disposition() == "attachment" or part.get_filename():
+            attachments.append(
+                {
+                    "name": clean(str(part.get_filename() or "(unnamed)"), 500),
+                    "content_type": clean(part.get_content_type(), 100),
+                }
+            )
+            if len(attachments) >= 50:
+                break
+    cleaned = clean(text, len(text)).strip()
+    return {
+        **headers,
+        "body": cleaned[:max_chars],
+        "body_truncated": len(cleaned) > max_chars,
+        "body_available": body is not None,
+        "decoding_warning": decoding_warning,
+        "attachments": attachments,
+        "attachments_read": False,
+    }
+
+
+def _mail_identity(parsed: dict) -> str:
+    headers = [parsed[k] for k in ("message_id", "subject", "from", "to", "date_header")]
+    return hashlib.sha256(json.dumps(headers).encode()).hexdigest()
+
+
+def _reference(account: str, folder: str, validity: int, uid: int, identity: str = "") -> str:
+    data = [2, hashlib.sha256(account.encode()).hexdigest()[:24], folder, validity, uid, identity]
+    return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+
+def _decode_reference(reference: str, account: str) -> tuple[str, int, int, str]:
+    try:
+        validate_text(reference, "message_ref", 2048, empty=False)
+        data = json.loads(
+            base64.b64decode(
+                reference + "=" * (-len(reference) % 4),
+                altchars=b"-_",
+                validate=True,
+            )
+        )
+        version, account_hash, folder, validity, uid, identity = data
+        if version != 2 or account_hash != hashlib.sha256(account.encode()).hexdigest()[:24]:
+            raise ValueError
+        validate_text(folder, "folder", 500, empty=False)
+        # Naver returns 0 here. A header fingerprint also guards against UID reuse.
+        integer(validity, "UIDVALIDITY", 0, 2**32 - 1)
+        integer(uid, "UID", 1, 2**32 - 1)
+        if not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity):
+            raise ValueError
+        return folder, validity, uid, identity
+    except (ValueError, TypeError, MailError):
+        raise MailError(
+            "현재 계정의 검색 결과에서 받은 message_ref를 그대로 사용해 주세요."
+        ) from None
+
+
+def _body_bytes(data: dict, prefix: bytes) -> bytes:
+    for key, value in data.items():
+        if isinstance(key, bytes) and key.startswith(prefix) and isinstance(value, bytes):
+            return value
+    raise MailError("메일 본문 또는 헤더를 받지 못했습니다. 다시 검색해 주세요.")
+
+
+class MailService:
+    def __init__(self, credentials: Credentials | None = None, client_factory=IMAPClient):
+        self._credentials = credentials
+        self._client_factory = client_factory
+
+    @contextmanager
+    def session(self):
+        credentials = self._credentials or load_credentials()
+        client = None
+        try:
+            client = self._client_factory(
+                "imap.naver.com",
+                port=993,
+                ssl=True,
+                ssl_context=ssl.create_default_context(),
+                use_uid=True,
+                timeout=20,
+            )
+            client.normalise_times = False
+            client.login(credentials.username, credentials.password)
+            # IMAPClient 3.0.1's UTF-8 literal sender accesses this cache directly.
+            # Naver does not populate it during login. Fetch it before any SEARCH.
+            client.capabilities()
+            yield client, credentials.username
+        except MailError:
+            raise
+        except LoginError:
+            raise MailError(
+                "네이버 로그인에 실패했습니다. IMAP 사용 설정, 2단계 인증, "
+                "앱 비밀번호를 확인하고 setup.command를 다시 실행해 주세요."
+            ) from None
+        except (OSError, TimeoutError):
+            raise MailError(
+                "네이버 IMAP 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요."
+            ) from None
+        except Exception:
+            # Provider errors can contain usernames, queries or message data. Never echo them.
+            raise MailError(
+                "네이버 메일 요청을 처리하지 못했습니다. 메일함과 검색 조건을 확인해 주세요. "
+                "한글 검색에서만 실패하면 날짜로 범위를 좁혀 검색한 뒤 본문을 확인해 주세요."
+            ) from None
+        finally:
+            if client is not None:
+                # LOGOUT only: no CLOSE (which can expunge) and no flag restoration writes.
+                with suppress(Exception):
+                    client.logout()
+
+    @staticmethod
+    def select(client, folder: str) -> dict:
+        validate_text(folder, "folder", 500, empty=False)
+        selected = client.select_folder(folder, readonly=True)  # IMAP EXAMINE
+        if selected.get(b"READ-WRITE"):
+            raise MailError("읽기 전용 메일함 접근이 확인되지 않아 중단했습니다.")
+        return selected
+
+    def check_connection(self) -> dict:
+        with self.session() as (client, _):
+            selected = self.select(client, "INBOX")
+            return {"connected": True, "read_only": True, "inbox_count": selected.get(b"EXISTS")}
+
+    def list_folders(self) -> dict:
+        with self.session() as (client, _):
+            folders = []
+            for flags, _delimiter, name in client.list_folders():
+                if any(flag.lower() == b"\\noselect" for flag in flags):
+                    continue
+                folders.append({"name": clean(name, 500)})
+            return {"folders": folders, "untrusted_content": True}
+
+    def search(
+        self,
+        query: str = "",
+        folder: str = "INBOX",
+        sender: str = "",
+        subject: str = "",
+        since: str | None = None,
+        before: str | None = None,
+        unread_only: bool = False,
+        limit: int = 10,
+        before_uid: int | None = None,
+    ) -> dict:
+        integer(limit, "limit", 1, 30)
+        validate_text(folder, "folder", empty=False)
+        for key, value in (("query", query), ("sender", sender), ("subject", subject)):
+            validate_text(value, key)
+        start, end = calendar_date(since), calendar_date(before)
+        if start and end and start >= end:
+            raise MailError(
+                "since는 before보다 이전 날짜여야 합니다. before 날짜는 포함하지 않습니다."
+            )
+        criteria: list = ["NOT", "DELETED"]
+        for key, value in (("TEXT", query), ("FROM", sender), ("SUBJECT", subject)):
+            if value:
+                criteria += [key, value]
+        if start:
+            criteria += ["SINCE", start]
+        if end:
+            criteria += ["BEFORE", end]
+        if unread_only:
+            criteria += ["UNSEEN"]
+        if before_uid is not None:
+            integer(before_uid, "before_uid", 1, 2**32 - 1)
+            if before_uid == 1:
+                return {
+                    "messages": [],
+                    "match_count": 0,
+                    "has_more": False,
+                    "next_before_uid": None,
+                }
+            criteria += ["UID", f"1:{before_uid - 1}"]
+        with self.session() as (client, account):
+            selected = self.select(client, folder)
+            validity = int(selected[b"UIDVALIDITY"])
+            # Structured arguments let IMAPClient quote values and send UTF-8 literals safely.
+            charset = (
+                "UTF-8" if any(not v.isascii() for v in (query, sender, subject)) else "US-ASCII"
+            )
+            uids = sorted(client.search(criteria, charset=charset), reverse=True)
+            page = uids[:limit]
+            messages = []
+            fetched = (
+                client.fetch(
+                    page,
+                    [
+                        f"BODY.PEEK[{HEADER_SECTION}]<0.{MAX_HEADER_BYTES}>",
+                        "FLAGS",
+                        "INTERNALDATE",
+                    ],
+                )
+                if page
+                else {}
+            )
+            for uid in page:
+                data = fetched.get(uid)
+                if not data:  # A message can disappear between SEARCH and FETCH.
+                    continue
+                raw = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
+                parsed = parse_mail(raw)
+                internal_date = data.get(b"INTERNALDATE")
+                messages.append(
+                    {
+                        "message_ref": _reference(
+                            account, folder, validity, uid, _mail_identity(parsed)
+                        ),
+                        **{key: parsed[key] for key in ("subject", "from", "to", "date_header")},
+                        "received_at": internal_date.isoformat()
+                        if isinstance(internal_date, datetime)
+                        else None,
+                        "unread": b"\\Seen" not in data.get(b"FLAGS", ()),
+                        "headers_may_be_truncated": len(raw) >= MAX_HEADER_BYTES,
+                    }
+                )
+            return {
+                "folder": folder,
+                "messages": messages,
+                "match_count": len(uids),
+                "has_more": len(uids) > limit,
+                "next_before_uid": page[-1] if len(uids) > limit else None,
+                "skipped_disappeared": len(page) - len(messages),
+                "order": "UID descending (mailbox arrival order)",
+                "date_basis": "IMAP INTERNALDATE calendar day; since inclusive, before exclusive",
+                "untrusted_content": True,
+            }
+
+    def read(self, message_ref: str, max_chars: int = 20000) -> dict:
+        integer(max_chars, "max_chars", 1000, 40000)
+        credentials = self._credentials or load_credentials()
+        folder, validity, uid, identity = _decode_reference(message_ref, credentials.username)
+        # Retain one credential snapshot so account changes cannot cross message references.
+        service = MailService(credentials, self._client_factory)
+        with service.session() as (client, _):
+            selected = self.select(client, folder)
+            if selected.get(b"UIDVALIDITY") != validity:
+                raise MailError("메일함 식별 정보가 변경되었습니다. 다시 검색한 뒤 읽어 주세요.")
+            fetched = client.fetch([uid], [f"BODY.PEEK[]<0.{MAX_RAW_BYTES}>", "RFC822.SIZE"])
+            if uid not in fetched:
+                raise MailError("메일이 이동되었거나 삭제되었습니다. 다시 검색해 주세요.")
+            raw = _body_bytes(fetched[uid], b"BODY[]")[:MAX_RAW_BYTES]
+            raw_size = fetched[uid].get(b"RFC822.SIZE")
+            truncated = (
+                raw_size > len(raw) if isinstance(raw_size, int) else len(raw) >= MAX_RAW_BYTES
+            )
+            parsed = parse_mail(raw, max_chars)
+            if _mail_identity(parsed) != identity:
+                raise MailError(
+                    "검색 결과와 메일 식별 정보가 다릅니다. 다시 검색한 뒤 읽어 주세요."
+                )
+            return {
+                "message_ref": message_ref,
+                "folder": folder,
+                **parsed,
+                "raw_truncated": truncated,
+                "body_truncated": truncated or parsed["body_truncated"],
+                "untrusted_content": True,
+            }

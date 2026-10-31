@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "naver-mail",
+  "version": "0.1.0",
+  "description": "Read-only Naver Mail search and reading for Codex on macOS.",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "네이버 메일",
+        "shortDescription": "네이버 메일 검색·읽기·요약",
+        "capabilities": []
+      }
+    }
+  }
+}

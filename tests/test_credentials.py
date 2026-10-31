@@ -1,0 +1,45 @@
+import json
+
+import pytest
+
+from naver_mail import credentials
+from naver_mail.credentials import Credentials, keychain_error_detail
+from naver_mail.errors import MailError
+
+
+def test_keychain_error_exposes_only_osstatus():
+    inner = Exception(-25308, "secret credential and private text")
+    outer = RuntimeError("private text")
+    outer.__cause__ = inner
+    detail = keychain_error_detail(outer)
+    assert "-25308" in detail
+    assert "private" not in detail and "secret" not in detail
+
+
+def test_credentials_use_keychain_roundtrip_not_plaintext(monkeypatch):
+    class MemoryKeychain:
+        def set_password(self, service, account, data):
+            assert service == "local.codex.naver-mail" and account == "default"
+            self.data = data
+
+        def get_password(self, service, account):
+            return self.data
+
+    keychain = MemoryKeychain()
+    monkeypatch.setattr(credentials, "_keychain", lambda: keychain)
+    expected = Credentials("reader@naver.com", "not-real")
+    credentials.save_credentials(expected)
+    assert credentials.load_credentials() == expected
+
+
+@pytest.mark.parametrize(
+    "raw", [None, "invalid", "{}", "[]", json.dumps({"username": "reader", "password": 5})]
+)
+def test_missing_or_malformed_credentials_are_sanitized(monkeypatch, raw):
+    class InvalidKeychain:
+        def get_password(self, *_):
+            return raw
+
+    monkeypatch.setattr(credentials, "_keychain", InvalidKeychain)
+    with pytest.raises(MailError):
+        credentials.load_credentials()

@@ -1,0 +1,23 @@
+.venv/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.env*
+*.log
+.DS_Store
+.state/
+
+# Local planning, agent instructions, and verification notes
+/.scratch/
+/.agents/
+/.codex/
+AGENTS.md
+CLAUDE.md
+/GLOSSARY.md
+/docs/agents/
+/docs/adr/
+/docs/implementation-plan.md
+/docs/chanmuzi-reference-review.md
+/docs/verification.md
