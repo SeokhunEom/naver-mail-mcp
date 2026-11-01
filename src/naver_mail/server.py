@@ -96,7 +96,11 @@ def naver_read_mail(
     return _call(service.read, message_ref=message_ref, max_chars=max_chars)
 
 
-if __name__ == "__main__":
+def main() -> None:
     # SDK error logging may print tool arguments. Keep runtime logs free of mail data.
     logging.disable(logging.CRITICAL)
     mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
