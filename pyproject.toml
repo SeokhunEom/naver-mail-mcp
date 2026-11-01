@@ -1,7 +1,12 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
 [project]
 name = "naver-mail-mcp"
 version = "0.1.0"
-description = "Read-only Naver Mail tools for Codex on macOS"
+description = "Local read-only Naver Mail MCP server"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp==1.26.0", "imapclient==3.0.1", "keyring==25.7.0",
@@ -9,8 +14,17 @@ dependencies = [
     "pydantic>=2.11,<2.13", "pydantic-settings>=2.5,<2.13",
 ]
 
+[project.scripts]
+naver-mail = "naver_mail.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/naver_mail"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/naver_mail", "pyproject.toml", "README.md", "uv.lock"]
+
 [dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.14,<1"]
+dev = ["pytest>=8,<10", "ruff>=0.14,<1", "ty>=0.0.1,<1"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
