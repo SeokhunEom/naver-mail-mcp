@@ -1,6 +1,7 @@
 """Exercise distribution artifacts through their installed public executable."""
 
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -190,6 +191,14 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
             assert "windows-credential-manager" in result.stdout
         if mode == "linux":
             assert "linux-gnome-keyring" in result.stdout
+    executable, workspace, env = installed_cli
+    report = run(
+        executable, "doctor", "--json", cwd=workspace, env={**env, "PYTHONPATH": str(hooks)}
+    )
+    assert report.returncode == 0, report.stdout
+    assert not report.stderr
+    assert "reader" not in report.stdout and "synthetic-secret" not in report.stdout
+    assert json.loads(report.stdout)["steps"][-1]["status"] == "ok"
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
 
 
@@ -281,3 +290,42 @@ def test_installed_environment_errors(installed_cli, tmp_path, caplog, hooks, pa
     run_server_check(
         (executable, workspace, env), tmp_path, caplog, check, hooks=hooks, args=["--env"]
     )
+
+
+def test_installed_doctor_failure_with_legacy_stdout(installed_cli):
+    executable, workspace, env = installed_cli
+    result = run(
+        executable,
+        "doctor",
+        "--env",
+        "--offline",
+        cwd=workspace,
+        env={
+            **env,
+            "PYTHONIOENCODING": "cp1252",
+            "NAVER_MAIL_USERNAME": "",
+            "NAVER_MAIL_APP_PASSWORD": "private-secret",
+        },
+    )
+    assert result.returncode == 1 and not result.stderr
+    assert "[env_missing]" in result.stdout and "환경" in result.stdout
+    assert "private" not in result.stdout
+
+
+@pytest.mark.parametrize("encoding,reader", [("cp949", "cp949"), ("cp1252", "utf-8")])
+def test_installed_doctor_offline_with_legacy_stdout(installed_cli, encoding, reader):
+    executable, workspace, env = installed_cli
+    result = subprocess.run(
+        [executable, "doctor", "--env", "--offline"],
+        cwd=workspace,
+        env={
+            **env,
+            "PYTHONIOENCODING": encoding,
+            "NAVER_MAIL_USERNAME": "reader",
+            "NAVER_MAIL_APP_PASSWORD": "private-secret",
+        },
+        capture_output=True,
+        timeout=20,
+    )
+    assert result.returncode == 0 and not result.stderr
+    assert "오프라인" in result.stdout.decode(reader)

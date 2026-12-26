@@ -29,7 +29,11 @@ class FakeIMAP:
         assert host == "imap.naver.com"
         assert kwargs["port"] == 993 and kwargs["ssl"] and kwargs["use_uid"]
         assert kwargs["ssl_context"].check_hostname
-        assert kwargs["timeout"] <= 20
+        timeout = kwargs["timeout"]
+        if isinstance(timeout, (float, int)):
+            assert timeout <= 20
+        else:
+            assert timeout.connect == 5 and timeout.read == 10
         return self
 
     def login(self, username, password):

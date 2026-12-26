@@ -151,14 +151,25 @@ def read_entry(entry: str) -> Credentials:
 
 
 def load_credentials() -> Credentials:
+    return credentials_for(active_settings())
+
+
+def active_settings() -> profile.Settings | None:
     settings = read_settings()
+    if settings is None and not profile.supports_migration():
+        raise MailError("[config_missing] naver-mail setup으로 메일 계정을 설정하세요.")
+    return settings
+
+
+def credentials_for(settings: profile.Settings | None) -> Credentials:
     if settings is None:
-        if not profile.supports_migration():
-            raise MailError("[config_missing] naver-mail setup으로 메일 계정을 설정하세요.")
         return read_entry(ACCOUNT)  # Pre-v1 installations only.
     credentials = read_entry(settings.entry)
     if credentials.username != settings.username:
-        raise MailError("[store_invalid] 설정과 보안 저장소의 메일 계정이 다릅니다.")
+        raise MailError(
+            "[store_invalid] 설정과 보안 저장소의 메일 계정이 다릅니다. "
+            "naver-mail setup으로 다시 설정하세요."
+        )
     return credentials
 
 

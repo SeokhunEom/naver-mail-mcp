@@ -70,7 +70,9 @@ def read_settings() -> Settings | None:
             return None
         raise MailError("[config_read] 설정 파일 링크를 확인해 주세요.") from None
     except (OSError, UnicodeError):
-        raise MailError("[config_read] 사용자 설정 파일을 읽을 수 없습니다.") from None
+        raise MailError(
+            "[config_read] 설정 파일의 읽기 권한과 UTF-8 인코딩을 확인하세요."
+        ) from None
     try:
         data = json.loads(raw)
         if not isinstance(data, dict):

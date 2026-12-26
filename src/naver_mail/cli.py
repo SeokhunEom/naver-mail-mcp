@@ -4,7 +4,7 @@ import argparse
 import getpass
 import sys
 import warnings
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
 from . import settings as profile
 from .errors import MailError
@@ -66,6 +66,9 @@ def main() -> None:
         "읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.\n"
         "GUI 앱도 serve --env 실행 시 두 환경변수를 전달해야 합니다."
     )
+    doctor_help = "메일 연결 단계별 진단"
+    offline_help = "네이버 접속 없이 로컬 검사만 실행"
+    json_help = "진단 결과를 JSON으로 출력"
     migrate_help = "기존 macOS 키체인 default 항목 이관"
     try:
         (description + serve_help + env_success).encode(sys.stdout.encoding or "utf-8")
@@ -79,12 +82,17 @@ def main() -> None:
             "Read-only access verified. Nothing was saved.\n"
             "GUI apps must pass both variables to serve --env."
         )
+        doctor_help = "Check mail connection"
+        offline_help = "Skip network checks"
+        json_help = "Print JSON"
         migrate_help = "Import the legacy macOS Keychain entry"
 
     parser = Parser(prog="naver-mail", description=description)
-    parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {version('naver-mail-mcp')}"
-    )
+    try:
+        installed = version("naver-mail-mcp")
+    except PackageNotFoundError:
+        installed = None
+    parser.add_argument("--version", action="version", version=f"%(prog)s {installed or 'unknown'}")
     commands = parser.add_subparsers(dest="command")
     server = commands.add_parser("serve", help=serve_help, allow_abbrev=False)
     server.add_argument("--env", action="store_true", help=env_help)
@@ -93,7 +101,17 @@ def main() -> None:
     mode = wizard.add_mutually_exclusive_group()
     mode.add_argument("--env", action="store_true", help=env_help)
     mode.add_argument("--migrate", action="store_true", help=migrate_help)
+    doctor = commands.add_parser("doctor", help=doctor_help, allow_abbrev=False)
+    doctor.add_argument("--env", action="store_true", help=env_help)
+    doctor.add_argument("--offline", action="store_true", help=offline_help)
+    doctor.add_argument("--json", action="store_true", help=json_help)
     args = parser.parse_args()
+    if args.command == "doctor":
+        from .doctor import diagnose
+
+        if not diagnose(installed, args.env, args.offline, args.json):
+            sys.exit(1)
+        return
     if args.command == "serve":
         from .server import main as serve
 
