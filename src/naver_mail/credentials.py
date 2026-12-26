@@ -1,35 +1,38 @@
-"""Credentials stay in macOS Keychain; no secret CLI arguments or plaintext fallback."""
+"""Use the macOS backend directly. Never discover arbitrary keyring plugins."""
 
 import json
-import re
 import sys
 from dataclasses import dataclass, field
 
+from keyring.errors import KeyringLocked
+
 from .errors import MailError
+from .settings import normalize_username, read_settings
 
 SERVICE = "local.codex.naver-mail"
 ACCOUNT = "default"
 
 
+def _status(exc: BaseException | None) -> int | None:
+    while exc is not None:
+        for arg in exc.args:
+            if type(arg) is int:
+                return arg
+        exc = exc.__cause__
+    return None
+
+
 def keychain_error_detail(exc: Exception) -> str:
-    """Expose only a numeric OSStatus, never a backend error's potentially secret text."""
-    status = None
-    current = exc
-    while current is not None:
-        codes = [arg for arg in current.args if type(arg) is int]
-        if codes:
-            status = codes[0]
-        current = current.__cause__
-    hints = {
-        -25308: (
-            "실행 환경에서 키체인 접근 창을 띄울 수 없습니다. macOS 터미널 앱에서 실행해 주세요."
-        ),
-        -25293: "키체인 인증에 실패했습니다. 로그인 키체인이 잠겨 있는지 확인해 주세요.",
-        -128: "키체인 접근이 거절되었습니다. 접근 요청을 허용한 뒤 다시 실행해 주세요.",
-        -67030: "Python 실행 파일의 코드 서명을 확인해야 합니다.",
-    }
-    detail = f" (OSStatus {status})" if status is not None else f" ({type(exc).__name__})"
-    return detail + (" " + hints[status] if status in hints else "")
+    status = _status(exc)
+    if status == -128 or isinstance(exc, PermissionError):
+        return "[store_denied] 키체인 접근 요청을 허용해 주세요."
+    if status in (-25308, -25293) or isinstance(exc, KeyringLocked):
+        return "[store_locked] 키체인 잠금을 풀고 macOS 터미널에서 실행해 주세요." + (
+            f" (OSStatus {status})" if status in (-25308, -25293) else ""
+        )
+    if isinstance(exc, UnicodeError):
+        return "[store_invalid] 키체인 데이터가 손상되었습니다. 다시 설정해 주세요."
+    return "[store_unavailable] macOS 로그인 키체인을 사용할 수 있는지 확인해 주세요."
 
 
 @dataclass(frozen=True)
@@ -38,54 +41,63 @@ class Credentials:
     password: str = field(repr=False)
 
 
-def normalize_username(value: str) -> str:
-    value = value.strip().lower()
-    if "@" not in value:
-        value += "@naver.com"
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,99}@naver\.com", value):
-        raise MailError("네이버 ID 또는 @naver.com 이메일 주소를 입력해 주세요.")
-    return value
+def make_credentials(username: str, password: str) -> Credentials:
+    if not password or not password.isprintable() or any(c.isspace() for c in password):
+        raise MailError("공백 없이 앱 비밀번호를 입력해 주세요.")
+    return Credentials(normalize_username(username), password)
 
 
 def _keychain():
     if sys.platform != "darwin":
-        raise MailError("이 연결 도구의 자격증명 저장은 macOS 키체인 전용입니다.")
+        raise MailError("[store_unavailable] 현재 macOS 키체인만 지원합니다.")
     from keyring.backends.macOS import Keyring
 
     return Keyring()
 
 
-def load_credentials() -> Credentials:
+def read_entry(entry: str) -> Credentials:
     try:
-        raw = _keychain().get_password(SERVICE, ACCOUNT)
+        raw = _keychain().get_password(SERVICE, entry)
     except Exception as exc:
-        raise MailError(
-            "macOS 키체인에 접근할 수 없습니다. 터미널에서 setup.command를 실행하고 "
-            "키체인 접근 요청을 확인해 주세요." + keychain_error_detail(exc)
-        ) from None
+        raise MailError(keychain_error_detail(exc)) from None
     if raw is None:
-        raise MailError("네이버 계정이 연결되지 않았습니다. setup.command를 먼저 실행해 주세요.")
+        raise MailError("[store_missing] 연결 정보가 없습니다. naver-mail setup을 실행해 주세요.")
     try:
         data = json.loads(raw)
-        credentials = Credentials(normalize_username(data["username"]), data["password"])
-        if not isinstance(credentials.password, str) or not credentials.password:
+        if not isinstance(data["username"], str) or not isinstance(data["password"], str):
             raise ValueError
-        return credentials
-    except (ValueError, TypeError, KeyError, MailError):
+        return make_credentials(data["username"], data["password"])
+    except (ValueError, TypeError, KeyError, MailError, RecursionError):
         raise MailError(
-            "저장된 계정 정보를 읽을 수 없습니다. setup.command로 다시 설정해 주세요."
+            "[store_invalid] 키체인 데이터가 손상되었습니다. 다시 설정해 주세요."
         ) from None
 
 
-def save_credentials(credentials: Credentials) -> None:
+def load_credentials() -> Credentials:
+    settings = read_settings()
+    if settings is None:
+        return read_entry(ACCOUNT)  # Pre-v1 installations only.
+    credentials = read_entry(settings.entry)
+    if credentials.username != settings.username:
+        raise MailError("[store_invalid] 설정과 키체인의 메일 계정이 다릅니다.")
+    return credentials
+
+
+def save_credentials(credentials: Credentials, entry: str) -> None:
     try:
         _keychain().set_password(
             SERVICE,
-            ACCOUNT,
+            entry,
             json.dumps({"username": credentials.username, "password": credentials.password}),
         )
     except Exception as exc:
-        raise MailError(
-            "키체인 저장에 실패했습니다. macOS 키체인 접근 요청을 확인해 주세요."
-            + keychain_error_detail(exc)
-        ) from None
+        raise MailError(keychain_error_detail(exc)) from None
+
+
+def discard_entry(entry: str) -> None:
+    if entry == ACCOUNT:
+        raise ValueError
+    try:
+        _keychain().delete_password(SERVICE, entry)
+    except Exception as exc:
+        raise MailError(keychain_error_detail(exc)) from None

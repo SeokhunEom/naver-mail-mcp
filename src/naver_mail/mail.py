@@ -175,9 +175,9 @@ def _body_bytes(data: dict, prefix: bytes) -> bytes:
 
 
 class MailService:
-    def __init__(self, credentials: Credentials | None = None, client_factory=IMAPClient):
+    def __init__(self, credentials: Credentials | None = None, client_factory=None):
         self._credentials = credentials
-        self._client_factory = client_factory
+        self._client_factory = client_factory or IMAPClient
 
     @contextmanager
     def session(self):
@@ -202,9 +202,11 @@ class MailService:
             raise
         except LoginError:
             raise MailError(
-                "네이버 로그인에 실패했습니다. IMAP 사용 설정, 2단계 인증, "
-                "앱 비밀번호를 확인하고 setup.command를 다시 실행해 주세요."
+                "[auth_failed] 네이버 로그인에 실패했습니다. IMAP 사용 설정, 2단계 인증, "
+                "앱 비밀번호를 확인하고 naver-mail setup을 다시 실행해 주세요."
             ) from None
+        except ssl.SSLError:
+            raise MailError("[tls_failed] TLS 인증서와 네트워크를 확인해 주세요.") from None
         except (OSError, TimeoutError):
             raise MailError(
                 "네이버 IMAP 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요."
@@ -225,13 +227,16 @@ class MailService:
     def select(client, folder: str) -> dict:
         validate_text(folder, "folder", 500, empty=False)
         selected = client.select_folder(folder, readonly=True)  # IMAP EXAMINE
-        if selected.get(b"READ-WRITE"):
+        if b"READ-WRITE" in selected:
             raise MailError("읽기 전용 메일함 접근이 확인되지 않아 중단했습니다.")
         return selected
 
     def check_connection(self) -> dict:
         with self.session() as (client, _):
-            selected = self.select(client, "INBOX")
+            try:
+                selected = self.select(client, "INBOX")
+            except Exception:
+                raise MailError("[readonly_failed] 받은메일함 읽기 전용 접근 실패") from None
             return {"connected": True, "read_only": True, "inbox_count": selected.get(b"EXISTS")}
 
     def list_folders(self) -> dict:

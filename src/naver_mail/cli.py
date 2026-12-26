@@ -1,30 +1,97 @@
 """Installed command-line interface for the local MCP server."""
 
 import argparse
+import getpass
 import sys
+import warnings
 from importlib.metadata import version
+
+from .errors import MailError
+from .settings import normalize_username, read_settings
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse normally repeats unrecognized arguments, including pasted secrets.
+        self.exit(2, "Invalid arguments. See naver-mail --help.\n")
+
+
+def show_config() -> None:
+    settings = read_settings()
+    if settings is None:
+        print("일반 설정 없음. 기존 macOS 키체인 default 사용 여부는 확인하지 않았습니다.")
+        print("신규 설정은 naver-mail setup, 기존 연결 이관은 naver-mail setup --migrate")
+        return
+    print(f"설정 버전 {settings.version} / {settings.source} / {settings.username}")
+
+
+def setup(migrate: bool) -> None:
+    from .credentials import make_credentials
+    from .setup import configure
+
+    read_settings()  # Reject incompatible versions before collecting a password.
+    print("네이버 IMAP 사용과 2단계 인증을 설정하고 앱 비밀번호를 준비해 주세요.")
+    print("검증 후 현재 메일 계정 설정을 교체합니다. 기존 default 항목은 유지됩니다.")
+    if not sys.stdin.isatty():
+        raise MailError("설정은 직접 연 로컬 터미널에서 실행해 주세요.")
+    credentials = None
+    if not migrate:
+        try:
+            username = normalize_username(input("네이버 ID 또는 이메일: "))
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                password = getpass.getpass("네이버 앱 비밀번호 (숨김 입력): ")
+        except (EOFError, KeyboardInterrupt, getpass.GetPassWarning, OSError):
+            raise MailError(
+                "숨김 입력 중단. 설정을 변경하지 않았습니다. 로컬 터미널에서 다시 실행하세요."
+            ) from None
+        credentials = make_credentials(username, password)
+    settings = configure(credentials)
+    print(f"설정 완료. {settings.username} 읽기 전용 접근과 키체인 재조회를 확인했습니다.")
 
 
 def main() -> None:
     description = "네이버 메일 읽기 전용 MCP"
     serve_help = "표준 입출력(stdio)으로 MCP 서버 실행"
-    # Redirected Windows stdout may use a code page without Korean characters.
+    setup_help = "메일 계정 설정"
+    config_help = "비밀번호 없이 일반 설정 조회"
+    migrate_help = "기존 macOS 키체인 default 항목 이관"
     try:
         (description + serve_help).encode(sys.stdout.encoding or "utf-8")
     except UnicodeEncodeError:
         description = "Read-only Naver Mail MCP"
         serve_help = "Run the MCP server over stdio"
+        setup_help = "Configure one mail account"
+        config_help = "Show non-secret settings"
+        migrate_help = "Import the legacy macOS Keychain entry"
 
-    parser = argparse.ArgumentParser(prog="naver-mail", description=description)
+    parser = Parser(prog="naver-mail", description=description)
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {version('naver-mail-mcp')}"
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help=serve_help)
+    commands.add_parser("config", help=config_help)
+    wizard = commands.add_parser("setup", help=setup_help, allow_abbrev=False)
+    wizard.add_argument("--migrate", action="store_true", help=migrate_help)
     args = parser.parse_args()
     if args.command == "serve":
         from .server import main as serve
 
         serve()
+    elif args.command in ("setup", "config"):
+        try:
+            if args.command == "config":
+                show_config()
+            else:
+                setup(args.migrate)
+        except MailError as exc:
+            sys.exit(str(exc))
+        except (EOFError, KeyboardInterrupt, getpass.GetPassWarning, OSError, UnicodeError):
+            sys.exit("입출력이 중단되었습니다. 로컬 터미널에서 naver-mail config로 확인하세요.")
     else:
         parser.print_help()
+
+
+if __name__ == "__main__":
+    main()

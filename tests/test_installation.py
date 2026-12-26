@@ -123,9 +123,29 @@ def test_missing_hooks_prevent_mail_calls(installed_cli, tmp_path, caplog):
         run_server_check(installed_cli, tmp_path, caplog, unexpected_call, hooks=tmp_path)
 
 
-def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog):
+@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate"])
+def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode):
     hooks = tmp_path / "테스트 경계 대체"
     hooks.mkdir()
     shutil.copyfile(ROOT / "tests/installed_sitecustomize.py", hooks / "sitecustomize.py")
     shutil.copyfile(ROOT / "tests/fakes.py", hooks / "fixture_imap.py")
+    if mode != "legacy":
+        executable, workspace, env = installed_cli
+        args = ["setup", "--migrate"] if mode == "migrate" else ["setup"]
+        for command in (args, ["config"]):
+            result = subprocess.run(
+                [executable, *command],
+                input="Reader\n",
+                cwd=workspace,
+                env={**env, "PYTHONPATH": str(hooks)},
+                text=True,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=20,
+            )
+            assert result.returncode == 0, result.stderr
+            assert "reader@naver.com" in result.stdout
+            assert "synthetic-secret" not in result.stdout + result.stderr
+            (hooks / "ready").unlink()
+        assert "synthetic-secret" not in (hooks / "user/config.json").read_text()
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
