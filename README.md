@@ -151,7 +151,8 @@ $mail
 - `hidden_input_failed`가 뜨면 파이프나 입력 리디렉션 없이 로컬 PowerShell에서 다시 실행하세요.
 - `store_unavailable`이나 `store_denied`가 뜨면 로그인 사용자와 제어판 → 자격 증명 관리자 →
   Windows 자격 증명을 확인하세요. 조직 정책이 접근을 제한하면 관리자에게 문의하세요.
-- `store_missing`, `store_invalid`, `store_mismatch`가 뜨면 같은 사용자로 `& $mail setup`을 다시 실행하세요.
+- `config_missing`은 일반 설정이 없다는 뜻이고 `store_missing`은 연결된 저장 항목이 없다는 뜻입니다.
+  두 경우나 `store_invalid`, `store_mismatch`가 뜰 때는 같은 사용자로 `& $mail setup`을 다시 실행하세요.
   저장소 오류 시 평문 파일이나 환경변수로 자동 전환하지 않습니다.
 - 교체 전 실패하면 기존 설정이 유지됩니다. `cleanup_failed`는 새 설정이 적용된 뒤 이전 항목 정리에
   실패한 경우입니다. 현재 설정의 `entry`와 다른 프로그램의 항목은 삭제하지 마세요.

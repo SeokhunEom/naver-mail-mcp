@@ -56,7 +56,7 @@ def terminal(tmp_path, monkeypatch, capsys):
     client = FakeIMAP()
     monkeypatch.setattr(settings, "platform", "darwin")
     monkeypatch.setattr(settings, "settings_path", lambda: tmp_path / "user/config.json")
-    monkeypatch.setattr(credentials, "_keychain", lambda: keychain)
+    monkeypatch.setattr(credentials, "_credential_store", lambda: keychain)
     monkeypatch.setattr(mail, "IMAPClient", client.factory)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(getpass, "getpass", lambda prompt: SECRET)

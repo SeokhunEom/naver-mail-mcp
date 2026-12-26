@@ -24,24 +24,25 @@ def _status(exc: BaseException | None) -> int | None:
     return None
 
 
-def keychain_error_detail(exc: Exception) -> str:
-    status = _status(exc)
-    if profile.platform == "win32":
+def store_error_detail(exc: Exception) -> str:
+    if isinstance(exc, UnicodeError):
+        return "[store_invalid] 보안 저장소 데이터가 손상되었습니다. 다시 설정해 주세요."
+    if profile.store_source() == profile.WINDOWS:
+        status = getattr(exc, "winerror", None)
         if status == 5 or isinstance(exc, PermissionError):
             return "[store_denied] Windows 자격 증명 관리자 접근 권한을 확인하세요."
         if status == 1168:
             return "[store_missing] 저장 항목이 없습니다. naver-mail setup을 실행하세요."
-        if status == 13 or isinstance(exc, UnicodeError):
+        if status == 13:
             return "[store_invalid] 저장 항목이 손상되었습니다. 다시 설정하세요."
         return "[store_unavailable] Windows 로그인 세션과 자격 증명 관리자를 확인하세요."
+    status = _status(exc)
     if status == -128 or isinstance(exc, PermissionError):
         return "[store_denied] 키체인 접근 요청을 허용해 주세요."
     if status in (-25308, -25293) or isinstance(exc, KeyringLocked):
         return "[store_locked] 키체인 잠금을 풀고 macOS 터미널에서 실행해 주세요." + (
             f" (OSStatus {status})" if status in (-25308, -25293) else ""
         )
-    if isinstance(exc, UnicodeError):
-        return "[store_invalid] 보안 저장소 데이터가 손상되었습니다. 다시 설정해 주세요."
     return "[store_unavailable] macOS 로그인 키체인을 사용할 수 있는지 확인해 주세요."
 
 
@@ -82,11 +83,15 @@ class WindowsStore:
     def __init__(self):
         self.api = import_module("win32cred")
 
+    @staticmethod
+    def _target(service: str, entry: str) -> str:
+        return f"{service}/{entry}"
+
     def set_password(self, service: str, entry: str, data: str) -> None:
         self.api.CredWrite(
             {
                 "Type": self.api.CRED_TYPE_GENERIC,
-                "TargetName": f"{service}/{entry}",
+                "TargetName": self._target(service, entry),
                 "UserName": ACCOUNT,
                 "CredentialBlob": data,
                 "Persist": self.api.CRED_PERSIST_LOCAL_MACHINE,
@@ -95,22 +100,25 @@ class WindowsStore:
         )
 
     def get_password(self, service: str, entry: str) -> str:
-        record = self.api.CredRead(f"{service}/{entry}", self.api.CRED_TYPE_GENERIC, 0)
+        record = self.api.CredRead(self._target(service, entry), self.api.CRED_TYPE_GENERIC, 0)
         return record["CredentialBlob"].decode("utf-16-le")
 
     def delete_password(self, service: str, entry: str) -> None:
-        self.api.CredDelete(f"{service}/{entry}", self.api.CRED_TYPE_GENERIC, 0)
+        try:
+            self.api.CredDelete(self._target(service, entry), self.api.CRED_TYPE_GENERIC, 0)
+        except Exception as exc:
+            # ERROR_NOT_FOUND already satisfies cleanup.
+            if getattr(exc, "winerror", None) != 1168:
+                raise
 
 
 def _service() -> str:
-    return "naver-mail-mcp" if profile.platform == "win32" else SERVICE
+    return "naver-mail-mcp" if profile.store_source() == profile.WINDOWS else SERVICE
 
 
-def _keychain():
-    if profile.platform == "win32":
+def _credential_store():
+    if profile.store_source() == profile.WINDOWS:
         return WindowsStore()
-    if profile.platform != "darwin":
-        raise MailError("[store_unavailable] 현재 OS의 보안 저장소를 지원하지 않습니다.")
     from keyring.backends.macOS import Keyring
 
     return Keyring()
@@ -118,9 +126,9 @@ def _keychain():
 
 def read_entry(entry: str) -> Credentials:
     try:
-        raw = _keychain().get_password(_service(), entry)
+        raw = _credential_store().get_password(_service(), entry)
     except Exception as exc:
-        raise MailError(keychain_error_detail(exc)) from None
+        raise MailError(store_error_detail(exc)) from None
     if raw is None:
         raise MailError("[store_missing] 연결 정보가 없습니다. naver-mail setup을 실행해 주세요.")
     try:
@@ -137,8 +145,8 @@ def read_entry(entry: str) -> Credentials:
 def load_credentials() -> Credentials:
     settings = read_settings()
     if settings is None:
-        if profile.platform == "win32":
-            raise MailError("[store_missing] naver-mail setup으로 메일 계정을 설정하세요.")
+        if not profile.supports_migration():
+            raise MailError("[config_missing] naver-mail setup으로 메일 계정을 설정하세요.")
         return read_entry(ACCOUNT)  # Pre-v1 installations only.
     credentials = read_entry(settings.entry)
     if credentials.username != settings.username:
@@ -148,19 +156,19 @@ def load_credentials() -> Credentials:
 
 def save_credentials(credentials: Credentials, entry: str) -> None:
     try:
-        _keychain().set_password(
+        _credential_store().set_password(
             _service(),
             entry,
             json.dumps({"username": credentials.username, "password": credentials.password}),
         )
     except Exception as exc:
-        raise MailError(keychain_error_detail(exc)) from None
+        raise MailError(store_error_detail(exc)) from None
 
 
 def discard_entry(entry: str) -> None:
     if entry == ACCOUNT:
         raise ValueError
     try:
-        _keychain().delete_password(_service(), entry)
+        _credential_store().delete_password(_service(), entry)
     except Exception as exc:
-        raise MailError(keychain_error_detail(exc)) from None
+        raise MailError(store_error_detail(exc)) from None
