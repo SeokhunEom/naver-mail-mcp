@@ -40,7 +40,14 @@ def desktop(tmp_path, monkeypatch, capsys):
         key = attributes["service"], attributes["entry"]
         assert key not in entries
         item = Mock()
+        with keyring.open("ab") as stream:
+            stream.write(b" ".join(name.encode() for name in attributes))
         item.get_secret.return_value = secret
+
+        def write(data):
+            item.get_secret.return_value = data
+
+        item.set_secret.side_effect = write
         item.delete.side_effect = lambda: entries.pop(key)
         entries[key] = item
         return item
@@ -99,6 +106,7 @@ def test_linux_replaces_verified_account(desktop):
         ("denied", "store_denied"),
         ("backend", "store_unsafe"),
         ("provider", "store_unsafe"),
+        ("other_only", "store_unsafe"),
         ("plaintext", "store_unsafe"),
         ("interrupt", "작업이 중단"),
         ("readback", "store_missing"),
@@ -125,6 +133,8 @@ def test_linux_failed_replacement_preserves_account(desktop, monkeypatch, failur
         monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyrings.alt.file.PlaintextKeyring")
     elif failure == "provider":
         desktop.bus.GetNameOwner.side_effect = lambda name: (name,)
+    elif failure == "other_only":
+        desktop.bus.GetNameOwner.side_effect = [(":1.45",), bus_error("NameHasNoOwner")] * 2
     elif failure == "plaintext":
         desktop.keyring.write_bytes(b"[keyring]")
     else:
@@ -143,3 +153,63 @@ def test_linux_failed_replacement_preserves_account(desktop, monkeypatch, failur
         desktop.collection.create_item.side_effect = create
     desktop.setup("second", code)
     assert (desktop.path.read_bytes(), desktop.entries) == original
+
+
+def test_unrelated_binary_keyring_never_receives_password(desktop, monkeypatch, tmp_path):
+    other = tmp_path / "other/keyrings"
+    other.mkdir(parents=True)
+    (other / "login.keyring").write_bytes(desktop.keyring.read_bytes())
+    monkeypatch.setenv("XDG_DATA_HOME", str(other.parent))
+    item = Mock()
+    desktop.collection.create_item.side_effect = lambda label, attrs, secret: item
+    desktop.setup("reader", "store_unsafe")
+    assert desktop.collection.create_item.call_args.args[2] == b""
+    item.set_secret.assert_not_called()
+    assert not desktop.path.exists()
+
+
+def bus_error(name):
+    from jeepney import DBusErrorResponse, HeaderFields
+
+    message = Mock(body=(SECRET,))
+    message.header.fields = {HeaderFields.error_name: f"org.freedesktop.DBus.Error.{name}"}
+    return DBusErrorResponse(message)
+
+
+@pytest.mark.parametrize("outcome", ["gnome", "unavailable", "other"])
+def test_linux_activates_and_checks_idle_secret_service(desktop, outcome):
+    active = False
+
+    def owner(name):
+        if name == "org.freedesktop.secrets":
+            if not active:
+                raise bus_error("NameHasNoOwner")
+            if outcome == "other":
+                return (":1.99",)
+        return (":1.45",)
+
+    def activate(name):
+        nonlocal active
+        assert name == "org.freedesktop.secrets"
+        if outcome == "unavailable":
+            raise bus_error("ServiceUnknown")
+        active = True
+        return (1,)
+
+    desktop.bus.GetNameOwner.side_effect = owner
+    desktop.bus.StartServiceByName.side_effect = activate
+    if outcome == "gnome":
+        desktop.setup("reader")
+        assert desktop.path.exists()
+        desktop.bus.StartServiceByName.assert_called_once_with("org.freedesktop.secrets")
+    else:
+        desktop.setup("reader", "store_unsafe" if outcome == "other" else "store_unavailable")
+        desktop.bus.StartServiceByName.assert_called()
+        desktop.collection.create_item.assert_not_called()
+        assert not desktop.path.exists()
+
+
+def test_linux_does_not_activate_after_access_denied(desktop):
+    desktop.bus.GetNameOwner.side_effect = bus_error("AccessDenied")
+    desktop.setup("reader", "store_denied")
+    desktop.bus.StartServiceByName.assert_not_called()

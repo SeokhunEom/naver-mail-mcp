@@ -8,6 +8,7 @@ from .errors import MailError
 
 LOGIN = "/org/freedesktop/secrets/collection/login"
 SECRETS = "org.freedesktop.secrets"
+NO_OWNER = "org.freedesktop.DBus.Error.NameHasNoOwner"
 UNAVAILABLE = "[store_unavailable] GNOME Keyring 설치와 로그인 키링을 확인하세요."
 SESSION = "[store_session] 데스크톱에 다시 로그인하고 같은 사용자 D-Bus 세션에서 실행하세요."
 UNSAFE = "[store_unsafe] 별도 백엔드 지정을 해제하고 암호로 보호된 GNOME 로그인 키링을 사용하세요."
@@ -39,7 +40,7 @@ def error_detail(exc: Exception) -> str:
     return UNAVAILABLE
 
 
-def check_login_file() -> None:
+def check_login_file(marker: str | None = None) -> None:
     # GNOME Keyring can persist a passwordless collection as a text keyfile.
     base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     path = base / "keyrings/login.keyring"
@@ -47,6 +48,10 @@ def check_login_file() -> None:
         raise MailError(UNSAFE)
     with path.open("rb") as stream:
         if stream.read(16) != b"GnomeKeyring\n\r\0\n":
+            raise MailError(UNSAFE)
+        # GNOME's binary index stores attribute names verbatim. Require the
+        # fresh item's name here before sending its secret to the daemon.
+        if marker and marker.encode() not in stream.read():
             raise MailError(UNSAFE)
 
 
@@ -73,6 +78,7 @@ class LoginConnection:
 @contextmanager
 def login_collection():
     import secretstorage
+    from jeepney import DBusErrorResponse
     from jeepney.bus_messages import message_bus
     from jeepney.io.blocking import Proxy
 
@@ -84,12 +90,24 @@ def login_collection():
         connection = secretstorage.dbus_init()
     except PermissionError:
         raise
-    except (OSError, ValueError, secretstorage.SecretServiceNotAvailableException):
+    except (OSError, ValueError, RuntimeError, secretstorage.SecretServiceNotAvailableException):
         raise MailError(SESSION) from None
     with closing(connection):
         bus = Proxy(message_bus, connection, timeout=15)
-        (owner,) = bus.GetNameOwner(SECRETS)
-        if bus.GetNameOwner("org.gnome.keyring") != (owner,):
+        try:
+            (owner,) = bus.GetNameOwner(SECRETS)
+        except DBusErrorResponse as exc:
+            if exc.name != NO_OWNER:
+                raise
+            bus.StartServiceByName(SECRETS)
+            (owner,) = bus.GetNameOwner(SECRETS)
+        try:
+            gnome = bus.GetNameOwner("org.gnome.keyring")
+        except DBusErrorResponse as exc:
+            if exc.name == NO_OWNER:
+                raise MailError(UNSAFE) from None
+            raise
+        if gnome != (owner,):
             raise MailError(UNSAFE)
         collection = secretstorage.Collection(LoginConnection(connection, owner), LOGIN)
         collection.ensure_not_locked()
@@ -97,18 +115,26 @@ def login_collection():
         yield collection
 
 
+def find_item(collection, service: str, entry: str):
+    return next(collection.search_items({"service": service, "entry": entry}), None)
+
+
 class LinuxStore:
     def set_password(self, service: str, entry: str, data: str) -> None:
         with login_collection() as collection:
-            collection.create_item(service, {"service": service, "entry": entry}, data.encode())
+            marker = f"{service}-{entry}"
+            attrs = {"service": service, "entry": entry, marker: "1"}
+            item = collection.create_item(service, attrs, b"")
+            check_login_file(marker)
+            item.set_secret(data.encode())
 
     def get_password(self, service: str, entry: str) -> str | None:
         with login_collection() as collection:
-            item = next(collection.search_items({"service": service, "entry": entry}), None)
+            item = find_item(collection, service, entry)
             return item.get_secret().decode() if item is not None else None
 
     def delete_password(self, service: str, entry: str) -> None:
         with login_collection() as collection:
-            item = next(collection.search_items({"service": service, "entry": entry}), None)
+            item = find_item(collection, service, entry)
             if item is not None:
                 item.delete()

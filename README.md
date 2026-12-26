@@ -190,7 +190,10 @@ command -v naver-mail
 - `store_unsafe`이면 `PYTHON_KEYRING_BACKEND` 지정을 해제하고 GNOME Keyring이
   Secret Service를 제공하는지 확인하세요. 기본 로그인 키링 파일
   `~/.local/share/keyrings/login.keyring`(또는 `$XDG_DATA_HOME/keyrings/login.keyring`)의
-  GNOME 바이너리 형식만 허용합니다. 평문 파일이나 환경변수로 자동 전환하지 않습니다.
+  GNOME 바이너리 형식만 허용합니다. 앱 비밀번호를 보내기 전에 빈 항목을 만들고
+  [바이너리 색인](https://github.com/GNOME/gnome-keyring/blob/46.2/pkcs11/secret-store/gkm-secret-binary.c)에
+  새 항목의 고유 속성 이름이 기록됐는지 확인합니다. CLI와 키링 데몬의 데이터 경로가 같아야 합니다.
+  평문 파일이나 환경변수로 자동 전환하지 않습니다.
 - `store_missing`, `store_invalid`, `store_mismatch`이면 키링을 확인한 뒤 다시 설정하세요.
   `cleanup_failed`이면 새 설정은 이미 적용됐습니다. 현재 설정의 `entry`는 삭제하지 마세요.
 
