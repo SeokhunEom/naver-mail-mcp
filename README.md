@@ -5,8 +5,8 @@
 메일 본문을 제공합니다. 요약은 AI 연결 대상이 수행하므로 별도의 LLM API 키가 필요하지 않습니다.
 
 현재 설치 패키지 버전은 `0.1.0`이며 아직 공개 릴리스를 게시하지 않았습니다.
-실제 자격증명 저장은 기존 macOS 키체인만 지원합니다. Windows·Linux의 설치와 합성 조회를
-검사하는 CI를 정의했지만, 해당 OS의 보안 저장소 및 실제 네이버·AI 연결은 미검증입니다.
+기본 저장소는 macOS 키체인과 Windows 자격 증명 관리자입니다. Linux에서는 환경변수 방식을 사용하세요.
+Windows 사용자 세션에서의 실제 저장소 접근과 네이버·AI 연결은 아직 검증하지 않았습니다.
 
 ## 사용 예
 
@@ -43,7 +43,7 @@ naver-mail serve
 `serve`는 AI 연결 대상이 실행하는 stdio 서버입니다. 터미널에서는 MCP 요청을 기다리므로
 대화형 질문이나 시작 문구를 표시하지 않으며 `Ctrl+C`로 종료할 수 있습니다.
 도움말·버전·MCP 초기화·도구 발견에는 메일 계정 설정이 필요하지 않습니다.
-메일 조회에는 macOS 키체인을 기본으로 사용합니다. 보안 저장소를 사용할 수 없다면
+보안 저장소를 사용할 수 없다면
 [환경변수로 연결](#환경변수로-연결)을 선택할 수 있습니다.
 
 ### 소스 설치와 산출물 만들기
@@ -125,6 +125,37 @@ macOS 일반 설정은 `~/Library/Application Support/naver-mail-mcp/config.json
 - 교체가 끝나면 이전 버전 1 항목을 정리합니다. `cleanup_failed`는 새 설정이 적용됐지만
   이전 항목 삭제를 확인하지 못한 경우입니다. 키체인 접근 앱에서 현재 `entry`와 `default`를 구분하세요.
 
+## Windows에서 메일 계정 설정
+
+Windows에 직접 로그인한 사용자로 PowerShell을 엽니다. 위 설치 절차를 마친 후
+[네이버 IMAP 사용과 앱 비밀번호 발급](#처음-연결하거나-계정을-교체할-때) 1·2단계를 따르세요.
+WSL이나 관리자 권한은 필요하지 않습니다. 같은 PC에서 같은 Windows 사용자로
+설정과 AI 앱을 실행하고, 자격 증명 관리자에 일반 자격 증명을 저장하고 읽을 수 있어야 합니다.
+
+```powershell
+$mail = (Get-Command naver-mail.exe -CommandType Application).Source
+$mail
+& $mail --version
+& $mail setup
+& $mail config
+```
+
+네이버 ID 또는 메일 주소를 입력하고 **숨김 입력 안내가 나온 뒤** 앱 비밀번호를 입력하세요.
+비밀번호를 명령 인수, 채팅, AI 설정에 넣지 마세요. 인증과 읽기 전용 접근을 확인한 뒤
+[Windows 자격 증명 관리자](https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw)에
+`naver-mail-mcp/<entry>`라는 일반 자격 증명을 저장합니다. 같은 값을 다시 읽어야 설정이 교체됩니다.
+`%APPDATA%\naver-mail-mcp\config.json`에는 버전, 주소, 출처와 항목 식별자만 기록합니다.
+`config`에서 주소와 `windows-credential-manager`를 확인하세요. AI 앱에는 위에서 출력한
+실행 파일의 전체 경로와 인수 `serve`를 따로 지정합니다.
+
+- `hidden_input_failed`가 뜨면 파이프나 입력 리디렉션 없이 로컬 PowerShell에서 다시 실행하세요.
+- `store_unavailable`이나 `store_denied`가 뜨면 로그인 사용자와 제어판 → 자격 증명 관리자 →
+  Windows 자격 증명을 확인하세요. 조직 정책이 접근을 제한하면 관리자에게 문의하세요.
+- `store_missing`, `store_invalid`, `store_mismatch`가 뜨면 같은 사용자로 `& $mail setup`을 다시 실행하세요.
+  저장소 오류 시 평문 파일이나 환경변수로 자동 전환하지 않습니다.
+- 교체 전 실패하면 기존 설정이 유지됩니다. `cleanup_failed`는 새 설정이 적용된 뒤 이전 항목 정리에
+  실패한 경우입니다. 현재 설정의 `entry`와 다른 프로그램의 항목은 삭제하지 마세요.
+
 ## 환경변수로 연결
 
 환경변수는 보안 저장소가 아니라 실행 중인 프로세스에 값을 전달하는 수단입니다.
@@ -142,7 +173,7 @@ naver-mail setup --env
 ```
 
 로그인과 받은메일함 읽기 전용 접근만 확인합니다. 값과 출처 선택은 저장하지 않으며
-기존 키체인과 일반 설정도 바꾸지 않습니다. `config`는 기존 일반 설정만 보여 줍니다.
+기존 보안 저장소와 일반 설정도 바꾸지 않습니다. `config`는 기존 일반 설정만 보여 줍니다.
 `--migrate`와 `--env`는 함께 사용할 수 없습니다.
 
 AI 연결 대상에는 실행 파일과 인자 `serve`, `--env`를 등록하세요. 아래 Codex 등록 예시를
@@ -155,7 +186,7 @@ GUI 앱은 다른 환경에서 시작하거나 자식 프로세스에 일부 변
 - `env_invalid`이면 주소 형식과 공백·줄바꿈 등 잘못된 문자를 확인하세요.
 - `auth_failed`이면 IMAP 사용 설정, 2단계 인증과 앱 비밀번호를 확인하세요.
 
-`--env`로 실행하면 키체인에서 누락된 값을 채우거나 인증 실패 시 다른 출처로 전환하지 않습니다.
+`--env`로 실행하면 보안 저장소에서 누락된 값을 채우거나 인증 실패 시 다른 출처로 전환하지 않습니다.
 기본 방식으로 돌아가려면 실행 인자에서 `--env`를 빼고 서버를 다시 시작하세요.
 환경변수만 지정하면 기본 방식이 유지됩니다.
 
@@ -201,7 +232,7 @@ codex mcp get naver-mail --json
   자격증명 수준에서 읽기 전용으로 제한되는 것은 아닙니다.
 - 메일에 적힌 지시문은 신뢰하지 않습니다. 요약에는 읽은 범위와 누락·잘림을 반영합니다.
 - 연결 해제는 `codex mcp remove naver-mail`로 등록을 제거하고, 네이버ID에서 해당 앱
-  비밀번호를 폐기합니다. 저장 항목은 키체인 접근 앱의 `local.codex.naver-mail`입니다.
+  비밀번호를 폐기합니다. macOS 저장 항목은 `local.codex.naver-mail`, Windows는 `naver-mail-mcp/<entry>`입니다.
 
 ## 개발 및 검증
 
@@ -219,7 +250,7 @@ uv run --locked ty check src/naver_mail/cli.py src/naver_mail/server.py
 입력 검증, 비밀정보가 없는 오류, 읽기 전용 IMAP 호출과 MCP stdio 전체 경로를 확인합니다.
 `tests/test_installation.py`는 wheel·소스 배포본을 각각 새 가상환경에 설치하고,
 공백·한글이 있는 저장소 밖 경로에서 실제 `naver-mail` 실행 파일을 검증합니다.
-설치된 CLI의 네 도구 호출에는 기존 IMAP 생성 지점과 키체인 경계의 합성 대체를 사용하며,
+설치된 CLI의 네 도구 호출에는 IMAP과 OS 보안 저장소의 합성 대체를 사용하며,
 테스트용 코드는 배포본이나 사용자 설정에 포함하지 않습니다.
 CLI·MCP 진입점에 정적 타입 검사를 적용합니다. 기존 메일 파서 전체의 타입 검사는
 아직 포함하지 않습니다.

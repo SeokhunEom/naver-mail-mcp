@@ -6,6 +6,7 @@ import sys
 import warnings
 from importlib.metadata import version
 
+from . import settings as profile
 from .errors import MailError
 from .settings import normalize_username, read_settings
 
@@ -19,6 +20,9 @@ class Parser(argparse.ArgumentParser):
 def show_config() -> None:
     settings = read_settings()
     if settings is None:
+        if profile.platform == "win32":
+            print("일반 설정 없음. naver-mail setup을 실행하세요.")
+            return
         print("일반 설정 없음. 기존 macOS 키체인 default 사용 여부는 확인하지 않았습니다.")
         print("신규 설정은 naver-mail setup, 기존 연결 이관은 naver-mail setup --migrate")
         return
@@ -29,11 +33,13 @@ def setup(migrate: bool) -> None:
     from .credentials import make_credentials
     from .setup import configure
 
+    if migrate and profile.platform == "win32":
+        raise MailError("--migrate는 기존 macOS 연결 전용입니다.")
     read_settings()  # Reject incompatible versions before collecting a password.
     print("네이버 IMAP 사용과 2단계 인증을 설정하고 앱 비밀번호를 준비해 주세요.")
-    print("검증 후 현재 메일 계정 설정을 교체합니다. 기존 default 항목은 유지됩니다.")
+    print("검증 후 현재 메일 계정 설정을 교체합니다.")
     if not sys.stdin.isatty():
-        raise MailError("설정은 직접 연 로컬 터미널에서 실행해 주세요.")
+        raise MailError("[hidden_input_failed] 설정은 직접 연 로컬 터미널에서 실행해 주세요.")
     credentials = None
     if not migrate:
         try:
@@ -41,13 +47,13 @@ def setup(migrate: bool) -> None:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 password = getpass.getpass("네이버 앱 비밀번호 (숨김 입력): ")
-        except (EOFError, KeyboardInterrupt, getpass.GetPassWarning, OSError):
+        except (EOFError, KeyboardInterrupt, getpass.GetPassWarning, OSError, UnicodeError):
             raise MailError(
-                "숨김 입력 중단. 설정을 변경하지 않았습니다. 로컬 터미널에서 다시 실행하세요."
+                "[hidden_input_failed] 숨김 입력 중단. 로컬 터미널에서 다시 실행하세요."
             ) from None
         credentials = make_credentials(username, password)
     settings = configure(credentials)
-    print(f"설정 완료. {settings.username} 읽기 전용 접근과 키체인 재조회를 확인했습니다.")
+    print(f"설정 완료. {settings.username} 읽기 전용 접근과 보안 저장소 재조회를 확인했습니다.")
 
 
 def main() -> None:

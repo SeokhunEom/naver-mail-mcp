@@ -9,6 +9,7 @@ from naver_mail.errors import MailError
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "platform", "darwin")
     monkeypatch.setattr(settings, "settings_path", lambda: tmp_path / "config.json")
 
 

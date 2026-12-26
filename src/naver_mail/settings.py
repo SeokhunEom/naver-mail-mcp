@@ -1,14 +1,18 @@
-"""Versioned, non-secret pointer to the single active Keychain entry."""
+"""Versioned, non-secret pointer to the single active credential entry."""
 
 import json
 import os
 import re
-import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from sys import platform
 from tempfile import NamedTemporaryFile
 
 from .errors import MailError
+
+
+def store_source() -> str:
+    return "windows-credential-manager" if platform == "win32" else "macos-keychain"
 
 
 @dataclass(frozen=True)
@@ -16,7 +20,7 @@ class Settings:
     username: str
     entry: str
     version: int = 1
-    source: str = "macos-keychain"
+    source: str = field(default_factory=store_source)
 
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}@naver\.com")
@@ -32,9 +36,9 @@ def normalize_username(value: str) -> str:
 
 
 def settings_path() -> Path:
-    if sys.platform == "darwin":
+    if platform == "darwin":
         base = Path.home() / "Library/Application Support"
-    elif sys.platform == "win32":
+    elif platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -63,7 +67,7 @@ def read_settings() -> Settings | None:
             raise ValueError
         settings = Settings(**data)
         if (
-            settings.source != "macos-keychain"
+            settings.source != store_source()
             or not re.fullmatch(r"[0-9a-f]{32}", settings.entry)
             or not isinstance(settings.username, str)
             or not USERNAME.fullmatch(settings.username)
