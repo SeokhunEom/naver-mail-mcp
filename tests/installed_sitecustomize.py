@@ -85,7 +85,13 @@ class SyntheticBus:
 
         fields = message.header.fields
         method = fields[HeaderFields.member]
+        if method == "StartServiceByName":
+            assert message.body == ("org.freedesktop.secrets", 0)
+            (root / "active").touch()
+            return new_method_return(message, "u", (1,))
         if method == "GetNameOwner":
+            if not (root / "active").exists():
+                return new_error(message, "org.freedesktop.DBus.Error.NameHasNoOwner")
             assert message.body[0] in {"org.gnome.keyring", "org.freedesktop.secrets"}
             return new_method_return(message, "s", (":1.45",))
         assert fields[HeaderFields.destination] == ":1.45"
@@ -103,9 +109,18 @@ class SyntheticBus:
             props, blob, replace = message.body
             attrs = props["org.freedesktop.Secret.Item.Attributes"][1]
             assert attrs["service"] == "naver-mail-mcp" and not replace
-            assert json.loads(blob[2]) == {"username": "reader@naver.com", "password": secret}
-            entry_file.write_text(attrs["entry"])
+            assert blob[2] == b""
+            with (root / "keyrings/login.keyring").open("ab") as stream:
+                stream.write(b" ".join(name.encode() for name in attrs))
+            self.entry = attrs["entry"]
             return new_method_return(message, "oo", (item, "/"))
+        if method == "SetSecret":
+            assert json.loads(message.body[0][2]) == {
+                "username": "reader@naver.com",
+                "password": secret,
+            }
+            entry_file.write_text(self.entry)
+            return new_method_return(message)
         if method == "SearchItems":
             assert message.body[0] == {"service": "naver-mail-mcp", "entry": entry_file.read_text()}
             return new_method_return(message, "ao", ([item],))
