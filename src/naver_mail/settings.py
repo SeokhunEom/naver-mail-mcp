@@ -1,0 +1,92 @@
+"""Versioned, non-secret pointer to the single active Keychain entry."""
+
+import json
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .errors import MailError
+
+
+@dataclass(frozen=True)
+class Settings:
+    username: str
+    entry: str
+    version: int = 1
+    source: str = "macos-keychain"
+
+
+USERNAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}@naver\.com")
+
+
+def normalize_username(value: str) -> str:
+    value = value.strip().lower()
+    if "@" not in value:
+        value += "@naver.com"
+    if not USERNAME.fullmatch(value):
+        raise MailError("네이버 ID 또는 @naver.com 이메일 주소를 입력해 주세요.")
+    return value
+
+
+def settings_path() -> Path:
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if not base.is_absolute():
+        raise MailError("[config_path] 사용자 설정 경로를 확인해 주세요.")
+    return base / "naver-mail-mcp/config.json"
+
+
+def read_settings() -> Settings | None:
+    path = settings_path()
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if not path.is_symlink():
+            return None
+        raise MailError("[config_read] 설정 파일 링크를 확인해 주세요.") from None
+    except (OSError, UnicodeError):
+        raise MailError("[config_read] 사용자 설정 파일을 읽을 수 없습니다.") from None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError
+        if type(data["version"]) is not int or data["version"] != 1:
+            raise MailError("[config_version] 이 설정 버전을 지원하는 CLI를 사용해 주세요.")
+        if set(data) != {"username", "entry", "version", "source"}:
+            raise ValueError
+        settings = Settings(**data)
+        if (
+            settings.source != "macos-keychain"
+            or not re.fullmatch(r"[0-9a-f]{32}", settings.entry)
+            or not isinstance(settings.username, str)
+            or not USERNAME.fullmatch(settings.username)
+        ):
+            raise ValueError
+        return settings
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise MailError("[config_invalid] 설정이 손상되었습니다. 백업을 확인해 주세요.") from None
+
+
+def activate(settings: Settings) -> None:
+    path = settings_path()
+    pending = None
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(json.dumps(asdict(settings)).encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        pending.replace(path)
+    except OSError:
+        raise MailError("[config_write] 사용자 설정 폴더의 쓰기 권한을 확인해 주세요.") from None
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)

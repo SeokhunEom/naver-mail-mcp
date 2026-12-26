@@ -43,7 +43,7 @@ naver-mail serve
 `serve`는 AI 연결 대상이 실행하는 stdio 서버입니다. 터미널에서는 MCP 요청을 기다리므로
 대화형 질문이나 시작 문구를 표시하지 않으며 `Ctrl+C`로 종료할 수 있습니다.
 도움말·버전·MCP 초기화·도구 발견에는 메일 계정 설정이 필요하지 않습니다.
-실제 메일 조회에는 기존 macOS 키체인 계정이 필요하며, 새 CLI의 계정 설정 기능은 후속 작업입니다.
+메일을 조회하려면 아래 절차로 macOS에서 메일 계정 하나를 설정하세요.
 
 ### 소스 설치와 산출물 만들기
 
@@ -62,44 +62,67 @@ uv tool install "./dist/naver_mail_mcp-0.1.0-py3-none-any.whl"
 설치된 `naver-mail`은 저장소 밖의 폴더에서도 실행할 수 있습니다.
 빌드·설치 방식은 [uv 패키징 안내](https://docs.astral.sh/uv/guides/package/)를 따릅니다.
 
-## 기존 macOS 계정 설정
+## macOS에서 메일 계정 설정
 
-macOS, Python 3.11 이상, `uv`가 필요합니다. 아래 명령은 저장소를 복제하거나
-내려받은 폴더의 루트(`pyproject.toml`이 있는 위치)에서 실행합니다.
-먼저 의존성을 설치합니다.
+### 처음 연결하거나 계정을 교체할 때
 
-```sh
-uv sync --locked
-```
-
-1. 네이버 메일의 환경설정 → POP3/IMAP 설정 → IMAP/SMTP 설정에서 사용함으로 저장합니다.
-2. 네이버ID → 보안설정 → 2단계 인증 → 관리에서 앱 비밀번호를 생성합니다.
-3. **macOS 터미널 앱**에서 다음 명령을 실행하고 ID와 앱 비밀번호를 입력합니다.
+1. [네이버 메일 환경설정](https://help.naver.com/service/30029/contents/21344?lang=ko&osType=COMMONOS)에서
+   POP3/IMAP 설정 → IMAP/SMTP 설정 → 사용함을 선택하고 저장합니다.
+2. [네이버ID 보안설정](https://help.naver.com/service/5640/contents/8584?lang=ko&osType=COMMONOS)에서
+   2단계 인증을 켜고 관리 화면에서 이 도구용 앱 비밀번호를 발급합니다.
+3. macOS 터미널 앱에서 아래 명령을 실행합니다. ID 또는 `@naver.com` 주소를 입력한 뒤
+   숨김 입력 안내가 나올 때만 앱 비밀번호를 입력합니다. 화면에 글자가 보이지 않아야 합니다.
+   채팅, 명령 인수, AI 설정 파일에는 비밀번호를 넣지 마세요.
 
 ```sh
-./setup.command
+naver-mail setup
+naver-mail config
 ```
 
-비밀번호 입력은 화면에 표시되지 않습니다. 설정 도구는 IMAP 로그인과 읽기 전용 접근을
-확인하고 `local.codex.naver-mail`이라는 macOS 키체인 항목에 저장합니다.
-코드·환경변수·설정 파일에 비밀번호를 넣지 않습니다. `.state/setup-result.json`에는
-설정 진행 상태와 시각만 기록됩니다.
+설정은 TLS로 네이버에 로그인하고 받은메일함을 읽기 전용으로 열어 봅니다.
+메시지 본문은 조회하지 않습니다. 새 키체인 항목을 저장하고 같은 값을 다시 읽은 뒤
+일반 설정 파일을 한 번에 교체합니다. 이 시점부터 MCP는 새 메일 계정을 사용합니다.
+기존 검색 결과는 새 계정에서 사용할 수 없으므로 다시 검색하세요.
+`config`는 일반 설정의 메일 주소, 버전, 출처만 표시합니다. 키체인과 네이버 연결은 검사하지 않습니다.
 
-이미 설정했다면 새 설치를 위해 다시 저장할 필요가 없습니다. 설치된 CLI도 같은
-서비스 `local.codex.naver-mail`, 계정 `default`, JSON 자격증명 형식을 읽습니다.
-기존 `message_ref`와 검색·읽기 계약도 유지합니다. 이 작업에서 자격증명을 삭제하거나
-다른 저장소로 옮기지 않습니다.
+### 기존 개인용 macOS 연결 이관
 
-`-25308` 오류는 실행 환경에서 키체인과 상호작용하지 못한다는 뜻입니다.
-macOS 터미널 앱으로 설정 창을 열려면 아래 명령을 사용하세요.
+이전에 `setup.command`로 저장한 서비스 `local.codex.naver-mail`의 `default` 항목을
+사용하려면 새 CLI를 설치한 뒤 터미널에서 아래 명령을 실행하세요.
+이미 새 설정이 있다면 이관으로 활성 계정이 바뀌므로 먼저 확인하세요.
 
 ```sh
-open -a Terminal "$(pwd)/setup.command"
+naver-mail config
+naver-mail setup --migrate
+naver-mail config
 ```
 
-Codex의 제한된 명령 실행 환경에서 키체인 검증이 실패하더라도 네이버 비밀번호 오류로
-판단하지 않습니다. 비밀번호 없는 진단은 `scripts/check-keychain.command`를 터미널 앱에서
-실행합니다. 잠긴 키체인이나 접근 거부는 macOS 화면에서 해결해야 합니다.
+이관은 앱 비밀번호를 다시 입력하지 않고 기존 항목을 읽어 위와 같은 검증을 거칩니다.
+기존 `default`는 이관 후에도 보존합니다. 일반 설정 파일이 없는 설치에서만 MCP가
+기존 `default`를 직접 조회하므로 설정 파일을 삭제하면 이전 계정이 다시 선택될 수 있습니다.
+현재 소스의 `./setup.command`는 신규 설정과 같은 동작을 합니다.
+
+기존 `run-server.sh`나 `python -m naver_mail.server` 등록 경로를 기록해 두고,
+이관한 메일 주소를 확인한 뒤 아래 Codex 등록 절차에 따라 설치된 CLI로 전환하세요.
+새 대화에서 `naver_check_connection`을 호출하고 검색과 본문 읽기를 확인하세요.
+이전 소스 버전으로 돌아가면 기존 `default`를 사용하며 새 설정은 반영되지 않습니다.
+
+### 설정 파일과 오류 복구
+
+macOS 일반 설정은 `~/Library/Application Support/naver-mail-mcp/config.json`에 있습니다.
+버전 1은 정수 `version`, 정규화한 `username`, `source` 값 `macos-keychain`,
+32자리 소문자 16진수 키체인 계정 식별자 `entry`만 허용합니다. 비밀번호는 키체인에만 저장합니다.
+지원하지 않는 버전이나 손상된 파일은 덮어쓰지 않습니다. 호환되는 버전을 설치하거나
+해당 키체인 항목이 남아 있는 정상 백업을 복원하세요. 다른 자격증명 출처로 자동 전환하지 않습니다.
+
+- 입력 취소, 인증 실패, 저장·재조회 실패 시 일반 설정을 교체하지 않습니다.
+  중단 후에는 `naver-mail config`로 활성 주소를 확인하세요. 강제 종료 시 미사용 키체인 항목이 남을 수 있습니다.
+- `store_missing`·`store_invalid`·`store_mismatch`는 항목 누락·손상·불일치입니다. `naver-mail setup`으로 다시 설정하세요.
+- `store_unavailable`은 macOS 로그인 세션을, `store_locked`는 키체인 잠금과 터미널 접근 가능 여부를,
+  `store_denied`는 키체인 접근 요청을 확인하세요. 소스의 `scripts/check-keychain.command`로
+  임시 항목의 저장과 조회를 점검할 수 있습니다.
+- 교체가 끝나면 이전 버전 1 항목을 정리합니다. `cleanup_failed`는 새 설정이 적용됐지만
+  이전 항목 삭제를 확인하지 못한 경우입니다. 키체인 접근 앱에서 현재 `entry`와 `default`를 구분하세요.
 
 ## Codex 등록
 

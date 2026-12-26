@@ -1,63 +1,63 @@
-"""Run in the user's terminal. Password input is never echoed or logged."""
+"""Account setup shared by terminal and future local clients."""
 
-import getpass
-import json
-import sys
-import warnings
-from datetime import UTC, datetime
-from pathlib import Path
+from uuid import uuid4
 
-from .credentials import Credentials, load_credentials, normalize_username, save_credentials
+from .credentials import ACCOUNT, Credentials, discard_entry, read_entry, save_credentials
 from .errors import MailError
+from .mail import MailService
+from .settings import Settings, activate, read_settings
 
 
-def write_status(status: str) -> None:
-    """Coordination only: never record the account, password, or mail contents."""
-    directory = Path(__file__).resolve().parents[2] / ".state"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    pending = directory / "setup-result.pending"
-    pending.write_text(json.dumps({"status": status, "at": datetime.now(UTC).isoformat()}))
-    pending.chmod(0o600)
-    pending.replace(directory / "setup-result.json")
-
-
-def main() -> int:
-    if not sys.stdin.isatty():
-        print("직접 연 터미널에서 setup.command를 실행해 주세요.", file=sys.stderr)
-        return 1
-    print("네이버 메일 읽기 전용 연결 설정")
-    print("네이버 앱 비밀번호를 입력합니다. 입력 중 문자가 보이지 않는 것이 정상입니다.")
-    print("입력한 값은 이 맥의 키체인에 저장됩니다. 기존 연결이 있으면 교체됩니다.")
-    write_status("awaiting_input")
+def configure(credentials: Credentials | None) -> Settings:
+    """None explicitly requests migration of the personal macOS entry."""
+    stage = "일반 설정 확인"
+    candidate = None
     try:
-        username = normalize_username(input("네이버 ID 또는 이메일: "))
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            password = getpass.getpass("네이버 애플리케이션 비밀번호: ").strip()
-        if not password or any(c.isspace() for c in password):
-            raise MailError("공백 없이 앱 비밀번호를 입력해 주세요.")
-        credentials = Credentials(username, password)
-        # Verify before replacing a working credential. Never fetch message contents here.
-        from .mail import MailService
-
-        print("네이버 연결과 읽기 전용 메일함 접근을 확인하고 있습니다…")
+        previous = read_settings()
+        if credentials is None:
+            stage = "기존 키체인 조회"
+            credentials = read_entry(ACCOUNT)
+        stage = "IMAP 연결 확인"
         MailService(credentials).check_connection()
-        save_credentials(credentials)
-        if load_credentials() != credentials:
-            raise MailError("키체인에 저장한 연결 정보를 다시 읽지 못했습니다.")
-        write_status("connected_and_saved")
-        print("연결 성공. 앱 비밀번호를 macOS 키체인에 저장했습니다.")
-        print("README의 Codex 등록 안내를 따라 연결한 뒤 메일 도구를 사용하세요.")
-        return 0
-    except MailError as exc:
-        write_status("failed")
-        print(str(exc), file=sys.stderr)
-        return 1
-    except (EOFError, KeyboardInterrupt, getpass.GetPassWarning):
-        write_status("cancelled")
-        print("\n설정이 취소되었습니다. 저장된 연결은 변경하지 않았습니다.", file=sys.stderr)
-        return 1
+        stage = "키체인 저장"
+        candidate = Settings(credentials.username, uuid4().hex)
+        save_credentials(credentials, candidate.entry)
+        stage = "키체인 재조회"
+        if read_entry(candidate.entry) != credentials:
+            raise MailError("[store_mismatch] 저장한 값이 일치하지 않습니다.")
+        stage = "일반 설정 교체"
+        if read_settings() != previous:
+            raise MailError("[config_changed] 다른 설정 작업이 완료되었습니다.")
+        activate(candidate)
+    except (Exception, KeyboardInterrupt) as exc:
+        # An interrupt can arrive after rename but before it returns to Python.
+        if candidate is not None:
+            try:
+                committed = read_settings() == candidate
+            except MailError:
+                raise MailError(
+                    f"{stage} 중 설정 상태를 확인하지 못했습니다. naver-mail config로 확인하세요."
+                ) from None
+            if committed:
+                return _finish(previous, candidate)
+            try:
+                discard_entry(candidate.entry)
+            except MailError:
+                stage += " (새 키체인 항목이 남아 있을 수 있습니다)"
+        detail = str(exc) if isinstance(exc, MailError) else "작업이 중단되었습니다."
+        raise MailError(
+            f"{stage} 실패. {detail} 이 작업은 일반 설정을 교체하지 않았습니다."
+        ) from None
+
+    return _finish(previous, candidate)
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def _finish(previous: Settings | None, candidate: Settings) -> Settings:
+    if previous is not None:
+        try:
+            discard_entry(previous.entry)
+        except (MailError, KeyboardInterrupt):
+            raise MailError(
+                "[cleanup_failed] 새 설정이 적용되었습니다. 이전 항목 삭제를 확인하지 못했습니다."
+            ) from None
+    return candidate

@@ -2,9 +2,14 @@ import json
 
 import pytest
 
-from naver_mail import credentials
+from naver_mail import credentials, settings
 from naver_mail.credentials import Credentials, keychain_error_detail
 from naver_mail.errors import MailError
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "settings_path", lambda: tmp_path / "config.json")
 
 
 def test_keychain_error_exposes_only_osstatus():
@@ -19,7 +24,7 @@ def test_keychain_error_exposes_only_osstatus():
 def test_credentials_use_keychain_roundtrip_not_plaintext(monkeypatch):
     class MemoryKeychain:
         def set_password(self, service, account, data):
-            assert service == "local.codex.naver-mail" and account == "default"
+            assert service == "local.codex.naver-mail" and account == "test-entry"
             self.data = data
 
         def get_password(self, service, account):
@@ -28,8 +33,8 @@ def test_credentials_use_keychain_roundtrip_not_plaintext(monkeypatch):
     keychain = MemoryKeychain()
     monkeypatch.setattr(credentials, "_keychain", lambda: keychain)
     expected = Credentials("reader@naver.com", "not-real")
-    credentials.save_credentials(expected)
-    assert credentials.load_credentials() == expected
+    credentials.save_credentials(expected, "test-entry")
+    assert credentials.read_entry("test-entry") == expected
 
 
 @pytest.mark.parametrize(
