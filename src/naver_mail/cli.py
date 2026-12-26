@@ -55,6 +55,7 @@ def main() -> None:
     serve_help = "표준 입출력(stdio)으로 MCP 서버 실행"
     setup_help = "메일 계정 설정"
     config_help = "비밀번호 없이 일반 설정 조회"
+    env_help = "이 실행에서만 환경변수 사용 (저장하지 않음)"
     migrate_help = "기존 macOS 키체인 default 항목 이관"
     try:
         (description + serve_help).encode(sys.stdout.encoding or "utf-8")
@@ -63,6 +64,7 @@ def main() -> None:
         serve_help = "Run the MCP server over stdio"
         setup_help = "Configure one mail account"
         config_help = "Show non-secret settings"
+        env_help = "Use environment credentials for this invocation only"
         migrate_help = "Import the legacy macOS Keychain entry"
 
     parser = Parser(prog="naver-mail", description=description)
@@ -70,19 +72,29 @@ def main() -> None:
         "--version", action="version", version=f"%(prog)s {version('naver-mail-mcp')}"
     )
     commands = parser.add_subparsers(dest="command")
-    commands.add_parser("serve", help=serve_help)
+    server = commands.add_parser("serve", help=serve_help, allow_abbrev=False)
+    server.add_argument("--env", action="store_true", help=env_help)
     commands.add_parser("config", help=config_help)
     wizard = commands.add_parser("setup", help=setup_help, allow_abbrev=False)
-    wizard.add_argument("--migrate", action="store_true", help=migrate_help)
+    mode = wizard.add_mutually_exclusive_group()
+    mode.add_argument("--env", action="store_true", help=env_help)
+    mode.add_argument("--migrate", action="store_true", help=migrate_help)
     args = parser.parse_args()
     if args.command == "serve":
         from .server import main as serve
 
-        serve()
+        serve(use_env=args.env)
     elif args.command in ("setup", "config"):
         try:
             if args.command == "config":
                 show_config()
+            elif args.env:
+                from .credentials import environment_credentials
+                from .mail import MailService
+
+                MailService(environment_credentials()).check_connection()
+                print("읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.")
+                print("GUI 앱도 serve --env 실행 시 두 환경변수를 전달해야 합니다.")
             else:
                 setup(args.migrate)
         except MailError as exc:

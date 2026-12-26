@@ -12,6 +12,7 @@ from pathlib import Path
 
 import imapclient
 from fixture_imap import FakeIMAP
+from imapclient.exceptions import LoginError
 
 from naver_mail import credentials, settings
 
@@ -41,7 +42,17 @@ def forbid_network(*args, **kwargs):
     raise AssertionError("Installed synthetic tests must not contact a network")
 
 
+class InstalledIMAP(FakeIMAP):
+    def login(self, username, password):
+        expected = ("reader@naver.com", secret)
+        if (root / "expect_environment").exists():
+            expected = ("temporary@naver.com", "environment-secret")
+        if (username, password) != expected:
+            raise LoginError(password)
+        super().login(username, password)
+
+
 credentials._keychain = MemoryKeychain
-imapclient.IMAPClient = FakeIMAP().factory
+imapclient.IMAPClient = InstalledIMAP().factory
 socket.create_connection = forbid_network
 (root / "ready").touch(exist_ok=False)

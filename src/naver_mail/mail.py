@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import ssl
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from email import policy
@@ -175,13 +176,20 @@ def _body_bytes(data: dict, prefix: bytes) -> bytes:
 
 
 class MailService:
-    def __init__(self, credentials: Credentials | None = None, client_factory=None):
+    def __init__(
+        self,
+        credentials: Credentials | None = None,
+        client_factory=None,
+        *,
+        credential_loader: Callable[[], Credentials] = load_credentials,
+    ):
+        self._credential_loader = credential_loader
         self._credentials = credentials
         self._client_factory = client_factory or IMAPClient
 
     @contextmanager
     def session(self):
-        credentials = self._credentials or load_credentials()
+        credentials = self._credentials or self._credential_loader()
         client = None
         try:
             client = self._client_factory(
@@ -203,7 +211,7 @@ class MailService:
         except LoginError:
             raise MailError(
                 "[auth_failed] 네이버 로그인에 실패했습니다. IMAP 사용 설정, 2단계 인증, "
-                "앱 비밀번호를 확인하고 naver-mail setup을 다시 실행해 주세요."
+                "선택한 출처의 앱 비밀번호를 확인해 주세요."
             ) from None
         except ssl.SSLError:
             raise MailError("[tls_failed] TLS 인증서와 네트워크를 확인해 주세요.") from None
@@ -345,7 +353,7 @@ class MailService:
 
     def read(self, message_ref: str, max_chars: int = 20000) -> dict:
         integer(max_chars, "max_chars", 1000, 40000)
-        credentials = self._credentials or load_credentials()
+        credentials = self._credentials or self._credential_loader()
         folder, validity, uid, identity = _decode_reference(message_ref, credentials.username)
         # Retain one credential snapshot so account changes cannot cross message references.
         service = MailService(credentials, self._client_factory)

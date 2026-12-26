@@ -206,3 +206,46 @@ def test_no_implicit_legacy_retry_or_password_arguments(terminal):
     with pytest.raises(MailError, match="store_missing"):
         credentials.load_credentials()
     assert "reader@naver.com" in invoke("config")
+
+
+def test_environment_validation_leaves_keychain_and_settings_untouched(terminal, monkeypatch):
+    invoke, client, store = terminal
+    monkeypatch.setenv("NAVER_MAIL_USERNAME", "Temporary")
+    monkeypatch.setenv("NAVER_MAIL_APP_PASSWORD", SECRET)
+    invoke("setup")
+    previous = store.entries.copy()
+    client.calls.clear()
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    output = invoke("setup", "--env")
+    assert "읽기 전용" in output and "GUI" in output and "temporary" not in output.lower()
+    assert client.calls == [("login", "temporary@naver.com"), ("select", "INBOX", True)]
+    assert store.entries == previous
+    assert "reader@naver.com" in invoke("config")
+    assert "Invalid arguments" in invoke("setup", "--env", "--migrate", status=2)
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "code"),
+    [
+        (None, SECRET, "env_missing"),
+        ("reader", "", "env_missing"),
+        ("another@example.com", SECRET, "env_invalid"),
+        ("reader\n", SECRET, "env_invalid"),
+        ("reader", SECRET + " ", "env_invalid"),
+        ("reader", SECRET, "auth_failed"),
+    ],
+)
+def test_environment_errors_never_fall_back(terminal, monkeypatch, username, password, code):
+    invoke, client, store = terminal
+
+    def reject(user, value):
+        raise LoginError(value)
+
+    monkeypatch.setattr(client, "login", reject)
+    monkeypatch.delenv("NAVER_MAIL_USERNAME", raising=False)
+    if username is not None:
+        monkeypatch.setenv("NAVER_MAIL_USERNAME", username)
+    monkeypatch.setenv("NAVER_MAIL_APP_PASSWORD", password)
+    output = invoke("setup", "--env", status=1)
+    assert f"[{code}]" in output
+    assert "설정 없음" in invoke("config")
