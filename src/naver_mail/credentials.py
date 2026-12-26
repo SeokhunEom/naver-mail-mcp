@@ -36,6 +36,10 @@ def store_error_detail(exc: Exception) -> str:
         if status == 13:
             return "[store_invalid] 저장 항목이 손상되었습니다. 다시 설정하세요."
         return "[store_unavailable] Windows 로그인 세션과 자격 증명 관리자를 확인하세요."
+    if profile.store_source() == profile.LINUX:
+        from .linux_store import error_detail
+
+        return error_detail(exc)
     status = _status(exc)
     if status == -128 or isinstance(exc, PermissionError):
         return "[store_denied] 키체인 접근 요청을 허용해 주세요."
@@ -113,12 +117,16 @@ class WindowsStore:
 
 
 def _service() -> str:
-    return "naver-mail-mcp" if profile.store_source() == profile.WINDOWS else SERVICE
+    return SERVICE if profile.store_source() == profile.MACOS else "naver-mail-mcp"
 
 
 def _credential_store():
     if profile.store_source() == profile.WINDOWS:
         return WindowsStore()
+    if profile.store_source() == profile.LINUX:
+        from .linux_store import LinuxStore
+
+        return LinuxStore()
     from keyring.backends.macOS import Keyring
 
     return Keyring()

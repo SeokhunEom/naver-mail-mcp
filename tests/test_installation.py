@@ -140,11 +140,14 @@ def hooks(tmp_path):
     return hooks
 
 
-@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate", "windows"])
+@pytest.mark.parametrize(
+    "mode",
+    ["legacy", "setup", "migrate", "windows"] + (["linux"] if sys.platform == "linux" else []),
+)
 def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks):
     config = hooks / "user/config.json"
-    if mode == "windows":
-        (hooks / "windows").touch()
+    if mode in {"linux", "windows"}:
+        (hooks / mode).touch()
         config = hooks / "사용자 설정/naver-mail-mcp/config.json"
     if mode != "legacy":
         executable, workspace, env = installed_cli
@@ -185,6 +188,8 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
         assert "synthetic-secret" not in config.read_text()
         if mode == "windows":
             assert "windows-credential-manager" in result.stdout
+        if mode == "linux":
+            assert "linux-gnome-keyring" in result.stdout
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
 
 

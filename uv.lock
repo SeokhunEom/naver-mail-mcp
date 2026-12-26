@@ -451,11 +451,13 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "imapclient" },
+    { name = "jeepney", marker = "sys_platform == 'linux'" },
     { name = "keyring" },
     { name = "mcp" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
+    { name = "secretstorage", marker = "sys_platform == 'linux'" },
 ]
 
 [package.dev-dependencies]
@@ -468,11 +470,13 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "imapclient", specifier = "==3.0.1" },
+    { name = "jeepney", marker = "sys_platform == 'linux'", specifier = "==0.9.0" },
     { name = "keyring", specifier = "==25.7.0" },
     { name = "mcp", specifier = "==1.26.0" },
     { name = "pydantic", specifier = ">=2.11,<2.13" },
     { name = "pydantic-settings", specifier = ">=2.5,<2.13" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = "==312" },
+    { name = "secretstorage", marker = "sys_platform == 'linux'", specifier = "==3.5.0" },
 ]
 
 [package.metadata.requires-dev]
