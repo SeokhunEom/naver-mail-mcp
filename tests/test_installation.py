@@ -140,14 +140,29 @@ def hooks(tmp_path):
     return hooks
 
 
-@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate"])
+@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate", "windows"])
 def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks):
+    config = hooks / "user/config.json"
+    if mode == "windows":
+        (hooks / "windows").touch()
+        config = hooks / "사용자 설정/naver-mail-mcp/config.json"
     if mode != "legacy":
         executable, workspace, env = installed_cli
         args = ["setup", "--migrate"] if mode == "migrate" else ["setup"]
         for command in (args, ["config"]):
+            argv = [executable, *command]
+            if mode == "windows" and os.name == "nt" and command == ["config"]:
+                assert Path(executable).suffix.lower() == ".exe"
+                argv = [
+                    "pwsh",
+                    "-NoProfile",
+                    "-Command",
+                    "$mail = (Get-Command naver-mail.exe -CommandType Application).Source; "
+                    "& $mail config; exit $LASTEXITCODE",
+                ]
+                env = {**env, "PATH": str(Path(executable).parent) + os.pathsep + env["PATH"]}
             result = subprocess.run(
-                [executable, *command],
+                argv,
                 input="Reader\n",
                 cwd=workspace,
                 env={**env, "PYTHONPATH": str(hooks)},
@@ -160,7 +175,9 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
             assert "reader@naver.com" in result.stdout
             assert "synthetic-secret" not in result.stdout + result.stderr
             (hooks / "ready").unlink()
-        assert "synthetic-secret" not in (hooks / "user/config.json").read_text()
+        assert "synthetic-secret" not in config.read_text()
+        if mode == "windows":
+            assert "windows-credential-manager" in result.stdout
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
 
 

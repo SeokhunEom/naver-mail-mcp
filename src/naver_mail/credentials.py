@@ -1,12 +1,13 @@
-"""Use the macOS backend directly. Never discover arbitrary keyring plugins."""
+"""Use platform backends directly. Never discover arbitrary keyring plugins."""
 
 import json
 import os
-import sys
 from dataclasses import dataclass, field
+from importlib import import_module
 
 from keyring.errors import KeyringLocked
 
+from . import settings as profile
 from .errors import MailError
 from .settings import normalize_username, read_settings
 
@@ -25,6 +26,14 @@ def _status(exc: BaseException | None) -> int | None:
 
 def keychain_error_detail(exc: Exception) -> str:
     status = _status(exc)
+    if profile.platform == "win32":
+        if status == 5 or isinstance(exc, PermissionError):
+            return "[store_denied] Windows 자격 증명 관리자 접근 권한을 확인하세요."
+        if status == 1168:
+            return "[store_missing] 저장 항목이 없습니다. naver-mail setup을 실행하세요."
+        if status == 13 or isinstance(exc, UnicodeError):
+            return "[store_invalid] 저장 항목이 손상되었습니다. 다시 설정하세요."
+        return "[store_unavailable] Windows 로그인 세션과 자격 증명 관리자를 확인하세요."
     if status == -128 or isinstance(exc, PermissionError):
         return "[store_denied] 키체인 접근 요청을 허용해 주세요."
     if status in (-25308, -25293) or isinstance(exc, KeyringLocked):
@@ -32,7 +41,7 @@ def keychain_error_detail(exc: Exception) -> str:
             f" (OSStatus {status})" if status in (-25308, -25293) else ""
         )
     if isinstance(exc, UnicodeError):
-        return "[store_invalid] 키체인 데이터가 손상되었습니다. 다시 설정해 주세요."
+        return "[store_invalid] 보안 저장소 데이터가 손상되었습니다. 다시 설정해 주세요."
     return "[store_unavailable] macOS 로그인 키체인을 사용할 수 있는지 확인해 주세요."
 
 
@@ -67,9 +76,41 @@ def environment_credentials() -> Credentials:
         ) from None
 
 
+class WindowsStore:
+    """Use a separate generic target for each staged credential."""
+
+    def __init__(self):
+        self.api = import_module("win32cred")
+
+    def set_password(self, service: str, entry: str, data: str) -> None:
+        self.api.CredWrite(
+            {
+                "Type": self.api.CRED_TYPE_GENERIC,
+                "TargetName": f"{service}/{entry}",
+                "UserName": ACCOUNT,
+                "CredentialBlob": data,
+                "Persist": self.api.CRED_PERSIST_LOCAL_MACHINE,
+            },
+            0,
+        )
+
+    def get_password(self, service: str, entry: str) -> str:
+        record = self.api.CredRead(f"{service}/{entry}", self.api.CRED_TYPE_GENERIC, 0)
+        return record["CredentialBlob"].decode("utf-16-le")
+
+    def delete_password(self, service: str, entry: str) -> None:
+        self.api.CredDelete(f"{service}/{entry}", self.api.CRED_TYPE_GENERIC, 0)
+
+
+def _service() -> str:
+    return "naver-mail-mcp" if profile.platform == "win32" else SERVICE
+
+
 def _keychain():
-    if sys.platform != "darwin":
-        raise MailError("[store_unavailable] 현재 macOS 키체인만 지원합니다.")
+    if profile.platform == "win32":
+        return WindowsStore()
+    if profile.platform != "darwin":
+        raise MailError("[store_unavailable] 현재 OS의 보안 저장소를 지원하지 않습니다.")
     from keyring.backends.macOS import Keyring
 
     return Keyring()
@@ -77,7 +118,7 @@ def _keychain():
 
 def read_entry(entry: str) -> Credentials:
     try:
-        raw = _keychain().get_password(SERVICE, entry)
+        raw = _keychain().get_password(_service(), entry)
     except Exception as exc:
         raise MailError(keychain_error_detail(exc)) from None
     if raw is None:
@@ -89,24 +130,26 @@ def read_entry(entry: str) -> Credentials:
         return make_credentials(data["username"], data["password"])
     except (ValueError, TypeError, KeyError, MailError, RecursionError):
         raise MailError(
-            "[store_invalid] 키체인 데이터가 손상되었습니다. 다시 설정해 주세요."
+            "[store_invalid] 보안 저장소 데이터가 손상되었습니다. 다시 설정해 주세요."
         ) from None
 
 
 def load_credentials() -> Credentials:
     settings = read_settings()
     if settings is None:
+        if profile.platform == "win32":
+            raise MailError("[store_missing] naver-mail setup으로 메일 계정을 설정하세요.")
         return read_entry(ACCOUNT)  # Pre-v1 installations only.
     credentials = read_entry(settings.entry)
     if credentials.username != settings.username:
-        raise MailError("[store_invalid] 설정과 키체인의 메일 계정이 다릅니다.")
+        raise MailError("[store_invalid] 설정과 보안 저장소의 메일 계정이 다릅니다.")
     return credentials
 
 
 def save_credentials(credentials: Credentials, entry: str) -> None:
     try:
         _keychain().set_password(
-            SERVICE,
+            _service(),
             entry,
             json.dumps({"username": credentials.username, "password": credentials.password}),
         )
@@ -118,6 +161,6 @@ def discard_entry(entry: str) -> None:
     if entry == ACCOUNT:
         raise ValueError
     try:
-        _keychain().delete_password(SERVICE, entry)
+        _keychain().delete_password(_service(), entry)
     except Exception as exc:
         raise MailError(keychain_error_detail(exc)) from None

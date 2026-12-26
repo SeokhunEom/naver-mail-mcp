@@ -54,6 +54,7 @@ class Keychain:
 def terminal(tmp_path, monkeypatch, capsys):
     keychain = Keychain()
     client = FakeIMAP()
+    monkeypatch.setattr(settings, "platform", "darwin")
     monkeypatch.setattr(settings, "settings_path", lambda: tmp_path / "user/config.json")
     monkeypatch.setattr(credentials, "_keychain", lambda: keychain)
     monkeypatch.setattr(mail, "IMAPClient", client.factory)

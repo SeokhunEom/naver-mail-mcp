@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mcp==1.26.0", "imapclient==3.0.1", "keyring==25.7.0",
+    "pywin32==312; sys_platform == 'win32'",
     # SDK 1.26 uses forward refs incompatible with newer settings introspection.
     "pydantic>=2.11,<2.13", "pydantic-settings>=2.5,<2.13",
 ]

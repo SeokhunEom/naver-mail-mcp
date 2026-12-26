@@ -19,10 +19,10 @@ def configure(credentials: Credentials | None) -> Settings:
             credentials = read_entry(ACCOUNT)
         stage = "IMAP 연결 확인"
         MailService(credentials).check_connection()
-        stage = "키체인 저장"
+        stage = "보안 저장소 저장"
         candidate = Settings(credentials.username, uuid4().hex)
         save_credentials(credentials, candidate.entry)
-        stage = "키체인 재조회"
+        stage = "보안 저장소 재조회"
         if read_entry(candidate.entry) != credentials:
             raise MailError("[store_mismatch] 저장한 값이 일치하지 않습니다.")
         stage = "일반 설정 교체"
@@ -43,7 +43,7 @@ def configure(credentials: Credentials | None) -> Settings:
             try:
                 discard_entry(candidate.entry)
             except MailError:
-                stage += " (새 키체인 항목이 남아 있을 수 있습니다)"
+                stage += " (새 보안 저장소 항목이 남아 있을 수 있습니다)"
         detail = str(exc) if isinstance(exc, MailError) else "작업이 중단되었습니다."
         raise MailError(
             f"{stage} 실패. {detail} 이 작업은 일반 설정을 교체하지 않았습니다."
