@@ -128,7 +128,14 @@ def test_missing_hooks_prevent_mail_calls(installed_cli, tmp_path, caplog):
 def hooks(tmp_path):
     hooks = tmp_path / "테스트 경계 대체"
     hooks.mkdir()
-    shutil.copyfile(ROOT / "tests/installed_sitecustomize.py", hooks / "sitecustomize.py")
+    # Python continues after ordinary sitecustomize import errors. Fail closed
+    # before the installed CLI can attempt a real login.
+    (hooks / "sitecustomize.py").write_text(
+        "try:\n    import installed_hooks\n"
+        "except Exception:\n    raise SystemExit('Synthetic hooks unavailable') from None\n",
+        encoding="utf-8",
+    )
+    shutil.copyfile(ROOT / "tests/installed_sitecustomize.py", hooks / "installed_hooks.py")
     shutil.copyfile(ROOT / "tests/fakes.py", hooks / "fixture_imap.py")
     return hooks
 
@@ -157,6 +164,26 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
 
 
+def test_setup_stops_if_synthetic_imap_cannot_load(installed_cli, hooks):
+    executable, workspace, env = installed_cli
+    (hooks / "fixture_imap.py").unlink()
+    result = run(
+        executable,
+        "setup",
+        "--env",
+        cwd=workspace,
+        env={
+            **env,
+            "PYTHONPATH": str(hooks),
+            "NAVER_MAIL_USERNAME": "invalid address",
+            "NAVER_MAIL_APP_PASSWORD": "synthetic-secret",
+        },
+    )
+    assert result.returncode != 0
+    assert "Synthetic hooks unavailable" in result.stderr
+    assert "env_invalid" not in result.stderr
+
+
 def test_installed_environment_selection(installed_cli, tmp_path, caplog, hooks):
     executable, workspace, env = installed_cli
     env = {
@@ -174,6 +201,20 @@ def test_installed_environment_selection(installed_cli, tmp_path, caplog, hooks)
     assert result.returncode == 0, result.stderr
     assert "environment-secret" not in result.stdout + result.stderr
     assert "temporary" not in result.stdout + result.stderr
+    (hooks / "ready").unlink()
+    legacy = run(
+        executable,
+        "setup",
+        "--env",
+        cwd=workspace,
+        env={
+            **env,
+            "PYTHONIOENCODING": "cp1252",
+            "PYTHONUTF8": "0",
+        },
+    )
+    assert legacy.returncode == 0, legacy.stderr
+    assert "serve --env" in legacy.stdout and "environment-secret" not in legacy.stdout
     assert not (hooks / "user/config.json").exists()
     assert not (hooks / "entry").exists()
     run_server_check(cli, tmp_path, caplog, assert_mail_tools, hooks=hooks, args=["--env"])
