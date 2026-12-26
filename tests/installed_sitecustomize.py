@@ -74,7 +74,59 @@ class SyntheticWinCred:
         return {"CredentialBlob": data.encode("utf-16-le")}
 
 
-if (root / "windows").exists():
+class SyntheticBus:
+    """Exercise the installed SecretStorage and Jeepney clients without a session."""
+
+    def close(self):
+        pass
+
+    def send_and_get_reply(self, message, *, timeout):
+        from jeepney import HeaderFields, new_error, new_method_return
+
+        fields = message.header.fields
+        method = fields[HeaderFields.member]
+        if method == "GetNameOwner":
+            assert message.body[0] in {"org.gnome.keyring", "org.freedesktop.secrets"}
+            return new_method_return(message, "s", (":1.45",))
+        assert fields[HeaderFields.destination] == ":1.45"
+        login = "/org/freedesktop/secrets/collection/login"
+        item = login + "/1"
+        if method == "Get":
+            assert fields[HeaderFields.path] in (login, item)
+            value = ("b", False) if message.body[1] == "Locked" else ("s", "Login")
+            return new_method_return(message, "v", (value,))
+        if method == "OpenSession":
+            if message.body[0] != "plain":
+                return new_error(message, "org.freedesktop.DBus.Error.NotSupported")
+            return new_method_return(message, "vo", (("s", ""), "/session"))
+        if method == "CreateItem":
+            props, blob, replace = message.body
+            attrs = props["org.freedesktop.Secret.Item.Attributes"][1]
+            assert attrs["service"] == "naver-mail-mcp" and not replace
+            assert json.loads(blob[2]) == {"username": "reader@naver.com", "password": secret}
+            entry_file.write_text(attrs["entry"])
+            return new_method_return(message, "oo", (item, "/"))
+        if method == "SearchItems":
+            assert message.body[0] == {"service": "naver-mail-mcp", "entry": entry_file.read_text()}
+            return new_method_return(message, "ao", ([item],))
+        if method == "GetSecret":
+            data = json.dumps({"username": "reader@naver.com", "password": secret}).encode()
+            return new_method_return(message, "(oayays)", (("/session", b"", data, "text/plain"),))
+        raise AssertionError(method)
+
+
+if (root / "linux").exists():
+    import secretstorage
+
+    settings.platform = "linux"
+    os.environ["XDG_CONFIG_HOME"] = str(root / "사용자 설정")
+    os.environ["XDG_DATA_HOME"] = str(root)
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/synthetic"
+    os.environ.pop("PYTHON_KEYRING_BACKEND", None)
+    (root / "keyrings").mkdir(exist_ok=True)
+    (root / "keyrings/login.keyring").write_bytes(b"GnomeKeyring\n\r\0\n")
+    secretstorage.dbus_init = SyntheticBus
+elif (root / "windows").exists():
     if sys.platform == "win32":
         import win32cred
 

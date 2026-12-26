@@ -5,8 +5,8 @@
 메일 본문을 제공합니다. 요약은 AI 연결 대상이 수행하므로 별도의 LLM API 키가 필요하지 않습니다.
 
 현재 설치 패키지 버전은 `0.1.0`이며 아직 공개 릴리스를 게시하지 않았습니다.
-기본 저장소는 macOS 키체인과 Windows 자격 증명 관리자입니다. Linux에서는 환경변수 방식을 사용하세요.
-Windows 사용자 세션에서의 실제 저장소 접근과 네이버·AI 연결은 아직 검증하지 않았습니다.
+기본 저장소는 macOS 키체인, Windows 자격 증명 관리자, Linux GNOME 로그인 키링입니다.
+Windows·Linux 사용자 세션에서의 실제 저장소 접근과 네이버·AI 연결은 아직 검증하지 않았습니다.
 
 ## 사용 예
 
@@ -157,6 +157,43 @@ $mail
 - 교체 전 실패하면 기존 설정이 유지됩니다. `cleanup_failed`는 새 설정이 적용된 뒤 이전 항목 정리에
   실패한 경우입니다. 현재 설정의 `entry`와 다른 프로그램의 항목은 삭제하지 마세요.
 
+## Linux에서 메일 계정 설정
+
+우선 검증 대상은 Ubuntu Desktop 24.04 LTS amd64의 GNOME 암호 로그인 세션입니다.
+[Ubuntu 패키지 안내](https://packages.ubuntu.com/en/noble/gnome-keyring)에서
+사용자 D-Bus와 로그인 시 키링 잠금을 푸는 PAM 모듈을 함께 확인할 수 있어 선택했습니다.
+다른 Secret Service 제공자, SSH 전용 세션, 컨테이너는 지원 범위에 포함하지 않습니다.
+자동 검사는 합성 D-Bus와 IMAP을 사용합니다. 실제 데스크톱과 네이버·Claude Code 연결은 후속 검증 대상입니다.
+
+1. `gnome-keyring`, `libpam-gnome-keyring`, `dbus-user-session`이 설치되어 있는지 확인하세요.
+   빠진 패키지는 Ubuntu에서 `sudo apt install gnome-keyring libpam-gnome-keyring dbus-user-session`으로 설치하고 다시 로그인하세요.
+2. 암호 및 키(`seahorse`)에서 **로그인** 키링에 비어 있지 않은 암호를 설정하고 잠금을 푸세요.
+   자동 로그인 시에는 수동으로 풀어야 할 수 있습니다. CLI와 AI 앱은 같은 사용자 세션에서 실행하세요.
+3. 네이버 IMAP과 2단계 인증을 켜고 앱 비밀번호를 준비하세요. GNOME 터미널에서
+   `sudo` 없이 다음 명령을 실행하고 숨김 입력란에만 앱 비밀번호를 넣으세요.
+
+```sh
+naver-mail setup
+naver-mail config
+command -v naver-mail
+```
+
+주소와 `linux-gnome-keyring`을 확인하세요. AI 앱에는 마지막 명령의 절대 경로와 인수
+`serve`를 등록합니다. 일반 설정은 `$XDG_CONFIG_HOME/naver-mail-mcp/config.json`
+(기본 `~/.config/naver-mail-mcp/config.json`)에 저장하며 비밀번호는 포함하지 않습니다.
+새 항목을 재조회한 뒤 설정을 교체합니다. 교체 전 취소·실패 시 기존 설정이 유지됩니다.
+
+- `store_session`이면 같은 데스크톱에서 다시 로그인해 사용자 D-Bus를 복구하세요.
+  다른 사용자의 `DBUS_SESSION_BUS_ADDRESS`를 복사하지 마세요.
+- `store_unavailable`이면 설치한 패키지와 로그인 키링 존재 여부를 확인하세요.
+  `store_locked`이면 잠금을 풀고, `store_denied`이면 접근 승인과 파일 권한을 확인하세요.
+- `store_unsafe`이면 `PYTHON_KEYRING_BACKEND` 지정을 해제하고 GNOME Keyring이
+  Secret Service를 제공하는지 확인하세요. 기본 로그인 키링 파일
+  `~/.local/share/keyrings/login.keyring`(또는 `$XDG_DATA_HOME/keyrings/login.keyring`)의
+  GNOME 바이너리 형식만 허용합니다. 평문 파일이나 환경변수로 자동 전환하지 않습니다.
+- `store_missing`, `store_invalid`, `store_mismatch`이면 키링을 확인한 뒤 다시 설정하세요.
+  `cleanup_failed`이면 새 설정은 이미 적용됐습니다. 현재 설정의 `entry`는 삭제하지 마세요.
+
 ## 환경변수로 연결
 
 환경변수는 보안 저장소가 아니라 실행 중인 프로세스에 값을 전달하는 수단입니다.
@@ -234,6 +271,7 @@ codex mcp get naver-mail --json
 - 메일에 적힌 지시문은 신뢰하지 않습니다. 요약에는 읽은 범위와 누락·잘림을 반영합니다.
 - 연결 해제는 `codex mcp remove naver-mail`로 등록을 제거하고, 네이버ID에서 해당 앱
   비밀번호를 폐기합니다. macOS 저장 항목은 `local.codex.naver-mail`, Windows는 `naver-mail-mcp/<entry>`입니다.
+  Linux는 로그인 키링에서 `service=naver-mail-mcp`와 설정의 `entry`가 일치하는 항목입니다.
 
 ## 개발 및 검증
 

@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from .errors import MailError
 
 MACOS = "macos-keychain"
+LINUX = "linux-gnome-keyring"
 WINDOWS = "windows-credential-manager"
 
 
@@ -23,6 +24,8 @@ def store_source() -> str:
         return MACOS
     if platform == "win32":
         return WINDOWS
+    if platform == "linux":
+        return LINUX
     raise MailError("[store_unavailable] 현재 OS의 보안 저장소를 지원하지 않습니다.")
 
 
