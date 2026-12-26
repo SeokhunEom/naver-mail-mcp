@@ -85,7 +85,7 @@ if (root / "windows").exists():
 else:
     settings.platform = "darwin"
     settings.settings_path = lambda: root / "user" / "config.json"
-    credentials._keychain = MemoryKeychain
+    credentials._credential_store = MemoryKeychain
 
 
 imapclient.IMAPClient = InstalledIMAP().factory

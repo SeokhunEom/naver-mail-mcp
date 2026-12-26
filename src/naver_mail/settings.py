@@ -10,9 +10,20 @@ from tempfile import NamedTemporaryFile
 
 from .errors import MailError
 
+MACOS = "macos-keychain"
+WINDOWS = "windows-credential-manager"
+
+
+def supports_migration() -> bool:
+    return platform == "darwin"
+
 
 def store_source() -> str:
-    return "windows-credential-manager" if platform == "win32" else "macos-keychain"
+    if supports_migration():
+        return MACOS
+    if platform == "win32":
+        return WINDOWS
+    raise MailError("[store_unavailable] 현재 OS의 보안 저장소를 지원하지 않습니다.")
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,12 @@ from tests.fakes import FakeIMAP
 SECRET = "synthetic-secret"
 
 
+class WindowsError(Exception):
+    @property
+    def winerror(self):
+        return self.args[0]
+
+
 class WinCred:
     CRED_TYPE_GENERIC = 1
     CRED_PERSIST_LOCAL_MACHINE = 2
@@ -31,6 +37,8 @@ class WinCred:
 
     def CredDelete(self, target, kind, flags):
         assert kind == 1 and flags == 0
+        if target not in self.entries:
+            raise WindowsError(1168, "CredDelete", SECRET)
         del self.entries[target]
 
 
@@ -80,6 +88,7 @@ def test_windows_replaces_only_the_active_account(windows):
         (1168, "store_missing"),
         (1312, "store_unavailable"),
         (b"\xff", "store_invalid"),
+        pytest.param(b"a\x00" * 584 + b"\xff", "store_invalid", id="decode-offset-1168"),
         (b"", "store_invalid"),
         (13, "store_invalid"),
     ],
@@ -92,7 +101,7 @@ def test_windows_readback_failure_preserves_account(windows, monkeypatch, failur
     def fail(*args):
         if isinstance(failure, bytes):
             return {"CredentialBlob": failure}
-        raise Exception(failure, "CredRead", SECRET)
+        raise WindowsError(failure, "CredRead", SECRET)
 
     with monkeypatch.context() as patch:
         patch.setattr(store, "CredRead", fail)
@@ -104,7 +113,7 @@ def test_windows_readback_failure_preserves_account(windows, monkeypatch, failur
 def test_windows_has_no_legacy_fallback(windows, monkeypatch):
     from naver_mail.errors import MailError
 
-    with pytest.raises(MailError, match="store_missing"):
+    with pytest.raises(MailError, match="config_missing"):
         credentials.load_credentials()
     monkeypatch.setattr(sys, "argv", ["naver-mail", "setup", "--migrate"])
     with pytest.raises(SystemExit, match="macOS"):
@@ -120,3 +129,11 @@ def test_windows_hidden_input_failure(windows, monkeypatch):
     monkeypatch.setattr(getpass, "getpass", unavailable)
     setup("reader", "hidden_input_failed")
     assert not store.entries and not path.exists()
+
+
+def test_windows_can_recover_when_previous_entry_was_removed(windows):
+    setup, store, _ = windows
+    setup("reader")
+    store.entries.clear()
+    setup("reader")
+    assert credentials.load_credentials().username == "reader@naver.com"

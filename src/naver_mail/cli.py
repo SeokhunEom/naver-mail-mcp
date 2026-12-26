@@ -20,7 +20,7 @@ class Parser(argparse.ArgumentParser):
 def show_config() -> None:
     settings = read_settings()
     if settings is None:
-        if profile.platform == "win32":
+        if not profile.supports_migration():
             print("일반 설정 없음. naver-mail setup을 실행하세요.")
             return
         print("일반 설정 없음. 기존 macOS 키체인 default 사용 여부는 확인하지 않았습니다.")
@@ -33,7 +33,7 @@ def setup(migrate: bool) -> None:
     from .credentials import make_credentials
     from .setup import configure
 
-    if migrate and profile.platform == "win32":
+    if migrate and not profile.supports_migration():
         raise MailError("--migrate는 기존 macOS 연결 전용입니다.")
     read_settings()  # Reject incompatible versions before collecting a password.
     print("네이버 IMAP 사용과 2단계 인증을 설정하고 앱 비밀번호를 준비해 주세요.")
