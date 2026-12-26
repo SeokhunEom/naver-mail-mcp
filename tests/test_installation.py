@@ -157,10 +157,17 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
                     "pwsh",
                     "-NoProfile",
                     "-Command",
-                    "$mail = (Get-Command naver-mail.exe -CommandType Application).Source; "
+                    "$ErrorActionPreference = 'Stop'; "
+                    "$mail = (Get-Command naver-mail.exe -CommandType Application "
+                    "-TotalCount 1).Source; "
+                    "if ($mail -ne $env:EXPECTED_CLI) { throw 'Unexpected CLI path' }; "
                     "& $mail config; exit $LASTEXITCODE",
                 ]
-                env = {**env, "PATH": str(Path(executable).parent) + os.pathsep + env["PATH"]}
+                env = {
+                    **env,
+                    "EXPECTED_CLI": executable,
+                    "PATH": str(Path(executable).parent) + os.pathsep + env["PATH"],
+                }
             result = subprocess.run(
                 argv,
                 input="Reader\n",

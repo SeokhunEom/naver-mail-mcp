@@ -133,7 +133,7 @@ WSL이나 관리자 권한은 필요하지 않습니다. 같은 PC에서 같은 
 설정과 AI 앱을 실행하고, 자격 증명 관리자에 일반 자격 증명을 저장하고 읽을 수 있어야 합니다.
 
 ```powershell
-$mail = (Get-Command naver-mail.exe -CommandType Application).Source
+$mail = (Get-Command naver-mail.exe -CommandType Application -TotalCount 1).Source
 $mail
 & $mail --version
 & $mail setup
