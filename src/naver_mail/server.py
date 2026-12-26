@@ -8,6 +8,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from .credentials import environment_credentials, load_credentials
 from .errors import MailError
 from .mail import MailService
 
@@ -98,10 +99,9 @@ def naver_read_mail(
 
 def main(*, use_env: bool = False) -> None:
     global service
-    if use_env:
-        from .credentials import environment_credentials
-
-        service = MailService(credential_loader=environment_credentials)
+    service = MailService(
+        credential_loader=environment_credentials if use_env else load_credentials
+    )
 
     # SDK error logging may print tool arguments. Keep runtime logs free of mail data.
     logging.disable(logging.CRITICAL)

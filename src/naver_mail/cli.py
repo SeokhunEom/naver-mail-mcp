@@ -56,15 +56,23 @@ def main() -> None:
     setup_help = "메일 계정 설정"
     config_help = "비밀번호 없이 일반 설정 조회"
     env_help = "이 실행에서만 환경변수 사용 (저장하지 않음)"
+    env_success = (
+        "읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.\n"
+        "GUI 앱도 serve --env 실행 시 두 환경변수를 전달해야 합니다."
+    )
     migrate_help = "기존 macOS 키체인 default 항목 이관"
     try:
-        (description + serve_help).encode(sys.stdout.encoding or "utf-8")
+        (description + serve_help + env_success).encode(sys.stdout.encoding or "utf-8")
     except UnicodeEncodeError:
         description = "Read-only Naver Mail MCP"
         serve_help = "Run the MCP server over stdio"
         setup_help = "Configure one mail account"
         config_help = "Show non-secret settings"
         env_help = "Use environment credentials for this invocation only"
+        env_success = (
+            "Read-only access verified. Nothing was saved.\n"
+            "GUI apps must pass both variables to serve --env."
+        )
         migrate_help = "Import the legacy macOS Keychain entry"
 
     parser = Parser(prog="naver-mail", description=description)
@@ -93,8 +101,7 @@ def main() -> None:
                 from .mail import MailService
 
                 MailService(environment_credentials()).check_connection()
-                print("읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.")
-                print("GUI 앱도 serve --env 실행 시 두 환경변수를 전달해야 합니다.")
+                print(env_success)
             else:
                 setup(args.migrate)
         except MailError as exc:

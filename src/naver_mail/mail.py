@@ -187,9 +187,12 @@ class MailService:
         self._credentials = credentials
         self._client_factory = client_factory or IMAPClient
 
+    def _get_credentials(self) -> Credentials:
+        return self._credentials or self._credential_loader()
+
     @contextmanager
     def session(self):
-        credentials = self._credentials or self._credential_loader()
+        credentials = self._get_credentials()
         client = None
         try:
             client = self._client_factory(
@@ -353,7 +356,7 @@ class MailService:
 
     def read(self, message_ref: str, max_chars: int = 20000) -> dict:
         integer(max_chars, "max_chars", 1000, 40000)
-        credentials = self._credentials or self._credential_loader()
+        credentials = self._get_credentials()
         folder, validity, uid, identity = _decode_reference(message_ref, credentials.username)
         # Retain one credential snapshot so account changes cannot cross message references.
         service = MailService(credentials, self._client_factory)
