@@ -80,13 +80,14 @@ def test_installed_help_with_legacy_stdout(installed_cli):
     assert not result.stderr
 
 
-def run_server_check(installed_cli, tmp_path, caplog, check, *, hooks=None):
+def run_server_check(installed_cli, tmp_path, caplog, check, *, hooks=None, args=()):
     executable, workspace, env = installed_cli
     if hooks is not None:
+        (hooks / "ready").unlink(missing_ok=True)
         env = {**env, "PYTHONPATH": str(hooks)}
     stderr_path = tmp_path / "server.stderr"
     parameters = StdioServerParameters(
-        command=executable, args=["serve"], cwd=str(workspace), env=env
+        command=executable, args=["serve", *args], cwd=str(workspace), env=env
     )
 
     async def exercise():
@@ -123,12 +124,17 @@ def test_missing_hooks_prevent_mail_calls(installed_cli, tmp_path, caplog):
         run_server_check(installed_cli, tmp_path, caplog, unexpected_call, hooks=tmp_path)
 
 
-@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate"])
-def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode):
+@pytest.fixture
+def hooks(tmp_path):
     hooks = tmp_path / "테스트 경계 대체"
     hooks.mkdir()
     shutil.copyfile(ROOT / "tests/installed_sitecustomize.py", hooks / "sitecustomize.py")
     shutil.copyfile(ROOT / "tests/fakes.py", hooks / "fixture_imap.py")
+    return hooks
+
+
+@pytest.mark.parametrize("mode", ["legacy", "setup", "migrate"])
+def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks):
     if mode != "legacy":
         executable, workspace, env = installed_cli
         args = ["setup", "--migrate"] if mode == "migrate" else ["setup"]
@@ -149,3 +155,59 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode):
             (hooks / "ready").unlink()
         assert "synthetic-secret" not in (hooks / "user/config.json").read_text()
     run_server_check(installed_cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
+
+
+def test_installed_environment_selection(installed_cli, tmp_path, caplog, hooks):
+    executable, workspace, env = installed_cli
+    env = {
+        **env,
+        "PYTHONPATH": str(hooks),
+        "NAVER_MAIL_USERNAME": "temporary",
+        "NAVER_MAIL_APP_PASSWORD": "environment-secret",
+    }
+    cli = (executable, workspace, env)
+    # Even a complete environment cannot override the default Keychain.
+    run_server_check(cli, tmp_path, caplog, assert_mail_tools, hooks=hooks)
+    (hooks / "expect_environment").touch()
+    (hooks / "ready").unlink()
+    result = run(executable, "setup", "--env", cwd=workspace, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "environment-secret" not in result.stdout + result.stderr
+    assert "temporary" not in result.stdout + result.stderr
+    assert not (hooks / "user/config.json").exists()
+    assert not (hooks / "entry").exists()
+    run_server_check(cli, tmp_path, caplog, assert_mail_tools, hooks=hooks, args=["--env"])
+
+
+@pytest.mark.parametrize(
+    ("password", "code"),
+    [
+        (None, "env_missing"),
+        ("broken secret", "env_invalid"),
+        ("rejected-secret", "auth_failed"),
+    ],
+)
+def test_installed_environment_errors(installed_cli, tmp_path, caplog, hooks, password, code):
+    executable, workspace, env = installed_cli
+    env = {**env, "PYTHONPATH": str(hooks), "NAVER_MAIL_USERNAME": "temporary"}
+    env.pop("NAVER_MAIL_APP_PASSWORD", None)
+    if password is not None:
+        env["NAVER_MAIL_APP_PASSWORD"] = password
+    (hooks / "expect_environment").touch()
+    result = run(executable, "setup", "--env", cwd=workspace, env=env)
+    assert result.returncode == 1
+    assert f"[{code}]" in result.stderr
+    assert "temporary" not in result.stdout + result.stderr
+    assert not password or password not in result.stdout + result.stderr
+
+    async def check(session, initialized):
+        response = await session.call_tool("naver_check_connection")
+        assert response.isError
+        output = response.model_dump_json()
+        assert f"[{code}]" in output
+        assert "temporary" not in output
+        assert not password or password not in output
+
+    run_server_check(
+        (executable, workspace, env), tmp_path, caplog, check, hooks=hooks, args=["--env"]
+    )

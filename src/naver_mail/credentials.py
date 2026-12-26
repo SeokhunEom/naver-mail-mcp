@@ -1,6 +1,7 @@
 """Use the macOS backend directly. Never discover arbitrary keyring plugins."""
 
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 
@@ -45,6 +46,25 @@ def make_credentials(username: str, password: str) -> Credentials:
     if not password or not password.isprintable() or any(c.isspace() for c in password):
         raise MailError("공백 없이 앱 비밀번호를 입력해 주세요.")
     return Credentials(normalize_username(username), password)
+
+
+def environment_credentials() -> Credentials:
+    username = os.getenv("NAVER_MAIL_USERNAME")
+    password = os.getenv("NAVER_MAIL_APP_PASSWORD")
+    if not username or not password:
+        raise MailError(
+            "[env_missing] 실행 프로세스에 NAVER_MAIL_USERNAME과 NAVER_MAIL_APP_PASSWORD를 "
+            "모두 전달하세요. GUI 앱과 터미널의 환경은 다를 수 있습니다."
+        )
+    try:
+        if username != username.strip() or not password.isascii():
+            raise MailError
+        return make_credentials(username, password)
+    except MailError:
+        raise MailError(
+            "[env_invalid] 네이버 ID 또는 @naver.com 주소와 공백 없는 ASCII 앱 비밀번호를 "
+            "확인하세요."
+        ) from None
 
 
 def _keychain():
