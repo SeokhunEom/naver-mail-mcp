@@ -1,14 +1,14 @@
-# v0.1.0rc1 시험판 검증
+# v0.1.0rc2 시험판 검증
 
 대상은 [SeokhunEom/naver-mail-mcp](https://github.com/SeokhunEom/naver-mail-mcp/releases)의
-`naver-mail-mcp` 0.1.0rc1이다. 이 문서는 후보 준비 절차다. 게시 여부는 Releases에서 확인한다.
+`naver-mail-mcp` 0.1.0rc2이다. 이 문서는 후보 준비 절차다. 게시 여부는 Releases에서 확인한다.
 [변경 기록](../CHANGELOG.md) · [설치와 복구](../README.md#산출물-설치)
 
 ## 지원 목표와 실제 결과
 
 | OS | 보안 저장소 | AI 연결 대상 | 실제 설치·인증·호출 |
 | --- | --- | --- | --- |
-| macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | [설치·인증·조회 성공, 첨부 저장 실패](macos-codex.md) · 수정본은 로컬 지정 폴더 성공 |
+| macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | rc2 검증 전 · [rc1과 로컬 수정본 기록](macos-codex.md) |
 | Windows | Credential Manager | Claude Desktop | 미검증 |
 | Ubuntu GNOME | GNOME Keyring | Claude Code | 미검증 |
 
@@ -37,11 +37,11 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
    다시 빌드하거나 기존 태그의 파일을 바꾸지 않는다.
 
    ```sh
-   gh release create v0.1.0rc1 --repo SeokhunEom/naver-mail-mcp --target SHA --prerelease --title "naver-mail-mcp 0.1.0rc1" --notes-file RELEASE.md naver_mail_mcp-0.1.0rc1-py3-none-any.whl naver_mail_mcp-0.1.0rc1.tar.gz SHA256SUMS
+   gh release create v0.1.0rc2 --repo SeokhunEom/naver-mail-mcp --target SHA --prerelease --title "naver-mail-mcp 0.1.0rc2" --notes-file RELEASE.md naver_mail_mcp-0.1.0rc2-py3-none-any.whl naver_mail_mcp-0.1.0rc2.tar.gz SHA256SUMS
    ```
 
 4. 빈 폴더와 새 uv 도구 환경에서 README의 고정 다운로드·설치를 반복한다.
-   게시 파일 해시와 태그 커밋, `naver-mail --version`의 `0.1.0rc1`을 대조하고 결과를 남긴다.
+   게시 파일 해시와 태그 커밋, `naver-mail --version`의 `0.1.0rc2`을 대조하고 결과를 남긴다.
    코드·커밋·배포 파일이 달라지면 새 후보로 다시 검증한다.
 
 ## 의존성과 후속 기록
