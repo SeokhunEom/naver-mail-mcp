@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "naver-mail-mcp"
-version = "0.1.0"
+version = "0.1.0rc1"
 description = "Local read-only Naver Mail MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,7 +28,7 @@ packages = ["src/naver_mail"]
 [tool.hatch.build.targets.sdist]
 include = [
     "src/naver_mail", "pyproject.toml", "README.md", "uv.lock",
-    "CHANGELOG.md", "docs/first-use.md", "docs/attachment-listing.md",
+    "CHANGELOG.md", "docs/prerelease.md", "docs/first-use.md", "docs/attachment-listing.md",
     "docs/search-pagination.md", "docs/installable-cli.md", ".github/workflows/ci.yml",
 ]
 

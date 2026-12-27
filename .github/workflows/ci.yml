@@ -9,8 +9,34 @@ on:
 permissions:
   contents: read
 
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.6"
+          python-version: "3.11"
+      - run: uv build
+      - name: Identify the exact distributions
+        working-directory: dist
+        run: |
+          sha256sum *.whl *.tar.gz > SHA256SUMS
+          echo "$SOURCE_SHA" > COMMIT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unverified
+          path: dist/
+          if-no-files-found: error
+
   test:
+    needs: build
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -21,21 +47,67 @@ jobs:
         python: ["3.11", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: "0.13.6"
           python-version: ${{ matrix.python }}
           enable-cache: true
-      - name: Install locked development dependencies
-        run: uv sync --locked
-      - name: Lint
-        run: uv run --locked ruff check src scripts tests
-      - name: Check formatting
-        run: uv run --locked ruff format --check src scripts tests
-      - name: Type check CLI and MCP entrypoints
-        run: uv run --locked ty check src/naver_mail/cli.py src/naver_mail/server.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unverified
+          path: dist
+      - name: Verify source and packages
+        working-directory: dist
+        shell: bash
+        run: |
+          test "$(cat COMMIT)" = "$SOURCE_SHA"
+          uv run --no-project python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          packages = [*Path().glob("*.whl"), *Path().glob("*.tar.gz")]
+          checksums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in packages]
+          if checksums != Path("SHA256SUMS").read_text().splitlines():
+              raise SystemExit("Package checksum mismatch")
+          PY
+      - run: uv sync --locked
+      - run: uv run --locked ruff check src scripts tests
+      - run: uv run --locked ruff format --check src scripts tests
+      - run: uv run --locked ty check src/naver_mail/cli.py src/naver_mail/server.py
       - name: Regressions and isolated wheel / sdist installations
-        # test_installation builds both artifacts, installs each into its own
-        # Unicode/space path and runs the actual console script outside the repo.
-        # Synthetic IMAP and credential boundaries only; no account secrets.
-        run: uv run --locked pytest -q
+        env:
+          NAVER_MAIL_TEST_DIST: dist
+        run: uv run --locked pytest -q -rs
+
+  candidate:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unverified
+          path: dist
+      - name: Record synthetic checks for the tested bytes
+        working-directory: dist
+        run: |
+          test "$(cat COMMIT)" = "$SOURCE_SHA"
+          sha256sum -c SHA256SUMS
+          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "커밋 [$SOURCE_SHA]($source/tree/$SOURCE_SHA) · [변경 기록]($source/blob/$SOURCE_SHA/CHANGELOG.md)"
+            echo
+            echo "[자동 검사]($source/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT) 통과 · Linux, macOS, Windows / Python 3.11, 3.14"
+            echo "wheel과 소스 배포본 격리 설치, 합성 설정·검색·읽기·첨부 저장을 확인했습니다."
+            echo "실제 OS 보안 저장소, 네이버 로그인, AI 연결은 모두 미검증입니다."
+            echo "[설치]($source/blob/$SOURCE_SHA/README.md#산출물-설치) · [지원 범위]($source/blob/$SOURCE_SHA/docs/prerelease.md)"
+            echo
+            echo '~~~'
+            cat SHA256SUMS
+            echo '~~~'
+          } | tee RELEASE.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ env.SOURCE_SHA }}
+          path: dist/
+          if-no-files-found: error

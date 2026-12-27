@@ -16,9 +16,11 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 
 ## 빠른 시작
 
-**공개 전입니다.** 현재 소스 버전은 `0.1.0`입니다. 공개 다운로드 URL과 릴리스 태그는
-미정입니다. 아래에서는 소스가 있는 경우 직접 설치합니다.
-세 OS와 세 앱은 검증 목표이며 [현재 버전의 실제 첫 사용 결과](docs/first-use.md)는 미확인입니다.
+**시험판 후보 `0.1.0rc1`** · [GitHub Releases](https://github.com/SeokhunEom/naver-mail-mcp/releases)에
+`v0.1.0rc1`과 배포 파일이 모두 보일 때만 [고정 버전 설치](#산출물-설치)를 사용하세요.
+게시 전이거나 접근 권한이 없으면 아래 소스 설치를 사용하세요.
+[세 OS와 AI 연결 대상](docs/prerelease.md)은 모두 실제 검증 전입니다.
+[첫 사용 검증](docs/first-use.md)도 별도로 진행합니다.
 
 ### 1. 네이버 메일 준비
 
@@ -46,7 +48,7 @@ naver-mail --version
 ```
 
 `naver-mail`을 찾지 못하면 `uv tool update-shell` 후 터미널을 다시 열고
-버전이 `0.1.0`인지 확인하세요. 이미 설치되어 있다면 [업데이트와 복구](#업데이트와-이전-버전-복구)를 따르세요.
+버전이 `0.1.0rc1`인지 확인하세요. 이미 설치되어 있다면 [업데이트와 복구](#업데이트와-이전-버전-복구)를 따르세요.
 
 ### 3. 메일 계정 설정과 진단
 
@@ -123,17 +125,25 @@ Python 3.11 이상과 [uv](https://docs.astral.sh/uv/getting-started/installatio
 
 ### 산출물 설치
 
-wheel 파일을 받은 폴더에서 아래처럼 설치합니다. 아래 예시는 macOS·Linux 셸과
-Windows PowerShell에서 같은 인자를 사용합니다. 공백·한글이 포함된 파일 경로는 따옴표로 감쌉니다.
-공개 릴리스 URL은 아직 없으므로 실제 받은 파일의 경로를 지정하세요.
+**게시 후** 비공개 저장소에 접근할 수 있는 계정으로 [GitHub CLI](https://cli.github.com/)에
+로그인하고 빈 폴더에서 실행하세요. macOS·Linux 셸과 Windows PowerShell에 공통입니다.
+브라우저로 받으려면 같은 태그의 Assets에서 아래 두 파일을 선택하세요.
 
 ```sh
-uv tool install --python 3.11 "./naver_mail_mcp-0.1.0-py3-none-any.whl"
+gh release download v0.1.0rc1 --repo SeokhunEom/naver-mail-mcp --pattern "naver_mail_mcp-0.1.0rc1-py3-none-any.whl" --pattern SHA256SUMS
+```
+
+[해시 확인 명령](#업데이트와-이전-버전-복구)으로 받은 파일의 SHA-256을 계산하세요.
+릴리스 본문 및 `SHA256SUMS`의 해당 파일 값과 모두 일치할 때만 설치하세요.
+다운로드나 검증이 실패하면 중단하세요.
+
+```sh
+uv tool install --python 3.11 "./naver_mail_mcp-0.1.0rc1-py3-none-any.whl"
 naver-mail --help
 naver-mail --version
 ```
 
-소스 배포본을 받은 경우 첫 줄을 `uv tool install --python 3.11 "./naver_mail_mcp-0.1.0.tar.gz"`로
+소스 배포본을 받은 경우 첫 줄을 `uv tool install --python 3.11 "./naver_mail_mcp-0.1.0rc1.tar.gz"`로
 바꿉니다. 둘 중 한 방식으로 설치하면 됩니다. `naver-mail`을 찾지 못하면
 `uv tool update-shell`의 안내를 적용하고 새 터미널을 여세요.
 
@@ -152,7 +162,7 @@ uv sync --locked
 uv run --locked naver-mail --help
 uv run --locked naver-mail --version
 uv build
-uv tool install --python 3.11 "./dist/naver_mail_mcp-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 "./dist/naver_mail_mcp-0.1.0rc1-py3-none-any.whl"
 ```
 
 `uv build`는 `dist/`에 wheel과 소스 배포본을 생성합니다.
@@ -614,7 +624,7 @@ naver-mail config downloads --folder "$HOME/견적서" --max-mib 10
    재설치 모두 같은 명령을 사용합니다. 설치가 실패하면 보관한 정상 버전으로 다시 실행하세요.
 
 ```sh
-uv tool install --python 3.11 --reinstall "./naver_mail_mcp-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 --reinstall "./naver_mail_mcp-0.1.0rc1-py3-none-any.whl"
 naver-mail --version
 naver-mail config
 naver-mail doctor --offline

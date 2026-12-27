@@ -27,6 +27,11 @@ def run(*args, cwd, env):
 
 @pytest.fixture(scope="session")
 def distributions(tmp_path_factory):
+    if supplied := os.environ.get("NAVER_MAIL_TEST_DIST"):
+        destination = Path(supplied).resolve(strict=True)
+        for pattern in ("*.whl", "*.tar.gz"):
+            assert len(list(destination.glob(pattern))) == 1, pattern
+        return destination
     destination = tmp_path_factory.mktemp("배포 산출물")
     result = run("uv", "build", "--out-dir", str(destination), cwd=ROOT, env=os.environ)
     assert result.returncode == 0, result.stderr
@@ -679,3 +684,28 @@ def test_credential_results_with_legacy_stdout(installed_cli, hooks):
     assert "NAVER_MAIL_USERNAME" in account_command(legacy, hooks, "credentials", "clear", "--env")
     assert "삭제 완료" in account_command(legacy, hooks, "credentials", "clear")
     assert not (hooks / "entry").exists()
+
+
+def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog):
+    (hooks / "attachment").touch()
+    folder = tmp_path.resolve() / "받은 파일"
+    account_command(installed_cli, hooks, "setup")
+    account_command(installed_cli, hooks, "config", "downloads", "--folder", str(folder))
+    config = hooks / "user/config.json"
+    original = config.read_bytes()
+
+    async def download(session, initialized):
+        found = await session.call_tool("naver_search_mail", {"query": "일정", "limit": 1})
+        args = {"message_ref": found.structuredContent["messages"][0]["message_ref"]}
+        read = await session.call_tool("naver_read_mail", args)
+        assert "내일 오전 10시" in read.structuredContent["body"]
+        listed = await session.call_tool("naver_list_attachments", args)
+        (item,) = listed.structuredContent["attachments"]
+        args["attachment_ref"] = item["attachment_ref"]
+        result = await session.call_tool("naver_download_attachment", args)
+        assert not result.isError, result
+        assert Path(result.structuredContent["path"]) == folder / "report.bin"
+
+    run_server_check(installed_cli, tmp_path, caplog, download, hooks=hooks)
+    assert (folder / "report.bin").read_bytes() == b"Hello\0"
+    assert config.read_bytes() == original
