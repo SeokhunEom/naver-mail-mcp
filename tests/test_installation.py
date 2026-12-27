@@ -329,3 +329,115 @@ def test_installed_doctor_offline_with_legacy_stdout(installed_cli, encoding, re
     )
     assert result.returncode == 0 and not result.stderr
     assert "오프라인" in result.stdout.decode(reader)
+
+
+@pytest.fixture
+def guide_cli(installed_cli, tmp_path):
+    executable, workspace, env = installed_cli
+    folder = tmp_path / "한글 O'Brien & $test (1)"
+    folder.mkdir()
+    launcher = folder / Path(executable).name
+    shutil.copy2(executable, launcher)
+    home = tmp_path / "home"
+    env = {
+        **env,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "APPDATA": str(home),
+        "XDG_CONFIG_HOME": str(home),
+        "CODEX_HOME": str(home / ".codex"),
+        "NAVER_MAIL_USERNAME": "private@example.com",
+        "NAVER_MAIL_APP_PASSWORD": "private-password",
+    }
+    files = [
+        home / ".codex/config.toml",
+        home / ".claude.json",
+        home / "Library/Application Support/Claude/claude_desktop_config.json",
+        home / "Claude/claude_desktop_config.json",
+        tmp_path / ".mcp.json",
+    ]
+    for file in files:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"existing naver-mail")
+
+    def guide(client, *args):
+        result = run(launcher, "config", "print", "--client", client, *args, cwd=tmp_path, env=env)
+        assert result.returncode == 0, result.stderr
+        assert not result.stderr
+        assert "private-password" not in result.stdout
+        assert "private@example.com" not in result.stdout
+        assert all(file.read_bytes() == b"existing naver-mail" for file in files)
+        return result.stdout
+
+    return launcher, guide
+
+
+def test_desktop_guide(guide_cli):
+    launcher, guide = guide_cli
+    output = guide("claude-desktop")
+    config = json.loads(output.split("```json\n")[1].split("\n```")[0])
+    assert config == {"mcpServers": {"naver-mail": {"command": str(launcher), "args": ["serve"]}}}
+    for hint in ("macOS", "Windows", "Linux", "완전히 종료", "Connectors", "다른 이름"):
+        assert hint in output
+
+
+@pytest.mark.parametrize("client", ["codex", "claude-code"])
+def test_registration_guide(guide_cli, client):
+    launcher, guide = guide_cli
+    output = guide(client)
+    if client == "codex":
+        prefix = ["codex", "mcp", "add"]
+        assert "codex mcp remove naver-mail" in output
+        assert "CODEX_HOME" in output and "--scope" not in output
+        config = tomllib.loads(output.split("```toml\n")[1].split("\n```")[0])
+        assert config["mcp_servers"]["naver-mail"] == {"command": str(launcher), "args": ["serve"]}
+    else:
+        prefix = ["claude", "mcp", "add", "--transport", "stdio", "--scope", "user"]
+        assert "claude mcp remove --scope user naver-mail" in output
+        assert "local" in output and ".mcp.json" in output
+    line = next(line for line in output.splitlines() if line.startswith(" ".join(prefix)))
+    if os.name == "nt":
+        # Exercise PowerShell's native argument passing with a harmless argv recorder.
+        recorder = "python -c 'import json,sys;print(json.dumps(sys.argv[1:]))' "
+        result = subprocess.check_output(
+            ["pwsh", "-NoProfile", "-Command", recorder + line], encoding="utf-8"
+        )
+        argv = json.loads(result)
+    else:
+        import shlex
+
+        argv = shlex.split(line)
+    assert argv == [*prefix, "naver-mail", "--", str(launcher), "serve"]
+
+
+def test_generic_guide(guide_cli):
+    launcher, guide = guide_cli
+    output = guide("generic")
+    data = json.loads(output.split("```json\n")[1].split("\n```")[0])
+    assert data == {"transport": "stdio", "command": str(launcher), "args": ["serve"]}
+    for hint in ("공식 문서", "지원하지", "실행하지", "변경하지", "비밀번호", "해제", "재시작"):
+        assert hint in output
+
+
+def test_guide_rejects_uvx_cache_but_keeps_installed_launcher(installed_cli, tmp_path):
+    executable, _, env = installed_cli
+    for folder in ("archive-v0/random", "archive-vacation"):
+        launcher = tmp_path / folder / Path(executable).name
+        launcher.parent.mkdir(parents=True)
+        shutil.copy2(executable, launcher)
+        result = run(
+            launcher,
+            "config",
+            "print",
+            "--client",
+            "codex",
+            cwd=tmp_path,
+            env={**env, "PYTHONIOENCODING": "cp1252"},
+        )
+        if folder == "archive-vacation":
+            assert result.returncode == 0
+            assert str(launcher) in result.stdout
+        else:
+            assert result.returncode != 0
+            assert "uv tool install" in result.stderr
+            assert not result.stdout
