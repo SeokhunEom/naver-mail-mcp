@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .settings import MAX_MIB
+
 MAX_REFERENCE = 4096
 DEFAULT_PAGE = 20
 MAX_PAGE = 100
@@ -94,7 +96,7 @@ class SavedAttachment(BaseModel):
     path: str
     original_name: str | None
     saved_name: str
-    size_bytes: int = Field(ge=0, le=25 * 1024 * 1024)
+    size_bytes: int = Field(ge=0, le=MAX_MIB * 1024 * 1024)
     content_type: str
     untrusted_content: Literal[True]
 

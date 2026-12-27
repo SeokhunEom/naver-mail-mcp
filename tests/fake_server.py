@@ -23,7 +23,7 @@ def scenario():
 class ChangingMailbox(FakeIMAP):
     def logout(self):
         super().logout()
-        server.DOWNLOAD_TIMEOUT = 0.2 if scenario() == "short_download" else 120
+        server.DOWNLOAD_TIMEOUT = 0.2 if scenario() in ("short_download", "late_cleanup") else 120
         server.SEARCH_TIMEOUT = 0.3 if scenario() == "short_next" else 60
 
     def list_folders(self):
@@ -156,6 +156,15 @@ def credentials():
 if len(sys.argv) > 1:
     pagination.monotonic = lambda: time.monotonic() + (301 if scenario() == "expired" else 0)
 
+real_stat = os.stat
+
+
+def simulate_stat(path, *args, **kwargs):
+    if str(path).endswith(".part") and scenario() == "late_cleanup":
+        time.sleep(0.4)
+    return real_stat(path, *args, **kwargs)
+
+
 real_fsync = os.fsync
 real_unlink = os.unlink
 
@@ -171,12 +180,13 @@ def simulate_flush(fd):
 
 
 def simulate_unlink(path, **kwargs):
-    if scenario() == "cleanup" and str(path).endswith(".part"):
+    if scenario() in ("cleanup", "late_cleanup", "after_link") and str(path).endswith(".part"):
         raise PermissionError
     real_unlink(path, **kwargs)
 
 
 if len(sys.argv) > 1:
+    os.stat = simulate_stat
     os.fsync = simulate_flush
     os.unlink = simulate_unlink
 
