@@ -42,6 +42,7 @@ class Download:
 
 def _chunks(client, uid, part: Part, job: Download):
     offset = 0
+    suffix = b""
     while True:
         job.check()
         count = min(MIB, WIRE_LIMIT - offset)
@@ -52,10 +53,15 @@ def _chunks(client, uid, part: Part, job: Download):
         chunk = rows.get(uid, {}).get(f"BODY[{part.section}]<{offset}>".encode())
         if not isinstance(chunk, bytes) or len(chunk) > count:
             raise MailError("첨부파일 부분 조회에 실패했습니다.", code="download_incomplete")
+        # Naver may exclude the final CRLF from a base64 part's BODYSTRUCTURE
+        # octet count. Keep two bytes across fetch boundaries, including empty EOF.
+        suffix = (suffix + chunk[-2:])[-2:]
         offset += len(chunk)
         yield chunk
         if len(chunk) < count:
-            if part.wire_size is not None and offset != part.wire_size:
+            if part.wire_size is None or offset == part.wire_size:
+                return
+            if part.encoding != b"base64" or offset != part.wire_size + 2 or suffix != b"\r\n":
                 raise MailError("첨부파일 전송 크기가 다릅니다.", code="download_incomplete")
             return
 
