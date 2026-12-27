@@ -1,6 +1,6 @@
 """Bounded candidate lists for a single MCP process."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from secrets import token_urlsafe
 from time import monotonic
 from typing import NamedTuple
@@ -45,6 +45,7 @@ class Results:
     scope: Scope
     binding: bytes
     expires: float
+    remaining: int = TOTAL
     offset: int = 0
     candidates: list[Candidate] = field(default_factory=list)
     searched: list[str] = field(default_factory=list)
@@ -96,7 +97,7 @@ class CursorStore:
         result = self.pending[token]
         if result.binding != binding:
             raise mismatch()
-        return result
+        return replace(result, failed=result.failed.copy())
 
     def advance(self, token, result, limit):
         if token:
