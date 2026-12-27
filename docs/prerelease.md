@@ -8,7 +8,7 @@
 
 | OS | 보안 저장소 | AI 연결 대상 | 실제 설치·인증·호출 |
 | --- | --- | --- | --- |
-| macOS | Keychain | Codex | 미검증 |
+| macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | [설치·인증·조회 성공, 첨부 저장 실패](macos-codex.md) · 수정본은 로컬 지정 폴더 성공 |
 | Windows | Credential Manager | Claude Desktop | 미검증 |
 | Ubuntu GNOME | GNOME Keyring | Claude Code | 미검증 |
 

@@ -19,7 +19,9 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 **시험판 후보 `0.1.0rc1`** · [GitHub Releases](https://github.com/SeokhunEom/naver-mail-mcp/releases)에
 `v0.1.0rc1`과 배포 파일이 모두 보일 때만 [고정 버전 설치](#산출물-설치)를 사용하세요.
 게시 전이거나 접근 권한이 없으면 아래 소스 설치를 사용하세요.
-[세 OS와 AI 연결 대상](docs/prerelease.md)은 모두 실제 검증 전입니다.
+[macOS·Codex CLI 검증](docs/macos-codex.md)에서 게시본은 일부 첨부 저장 시
+`download_incomplete`로 실패했습니다. 수정본은 로컬에서만 검증했습니다.
+[환경별 검증 범위](docs/prerelease.md)를 확인하세요.
 [첫 사용 검증](docs/first-use.md)도 별도로 진행합니다.
 
 ### 1. 네이버 메일 준비
