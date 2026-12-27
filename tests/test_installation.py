@@ -553,16 +553,38 @@ def test_download_settings(installed_cli, tmp_path):
     assert json.loads(config().stdout) == {"folder": str(folder), "max_mib": 1}
 
 
+def synthetic_profile(hooks, store):
+    (hooks / store).touch()
+    return hooks / (
+        "user/config.json" if store == "macos" else "사용자 설정/naver-mail-mcp/config.json"
+    )
+
+
+def account_command(installed_cli, hooks, *args, error=None):
+    executable, workspace, env = installed_cli
+    result = subprocess.run(
+        [executable, *args],
+        input="reader\n",
+        cwd=workspace,
+        env={**env, "PYTHONPATH": str(hooks)},
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+    (hooks / "ready").unlink()
+    assert result.returncode == (1 if error else 0), result.stderr
+    if error:
+        assert error in result.stderr
+    assert "synthetic-secret" not in result.stdout + result.stderr
+    return result.stdout
+
+
 @pytest.mark.parametrize(
     "store", ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
 )
 def test_installed_clear(installed_cli, hooks, store):
-    executable, workspace, env = installed_cli
-    (hooks / store).touch()
-    config = hooks / (
-        "user/config.json" if store == "macos" else "사용자 설정/naver-mail-mcp/config.json"
-    )
-    env = {**env, "PYTHONPATH": str(hooks)}
+    config = synthetic_profile(hooks, store)
     ai = hooks / "mcp.json"
     ai.write_bytes(b"other registration")
     folder = hooks / "downloads"
@@ -571,20 +593,7 @@ def test_installed_clear(installed_cli, hooks, store):
     attachment.write_bytes(b"keep")
 
     def command(*args):
-        result = subprocess.run(
-            [executable, *args],
-            input="reader\n",
-            cwd=workspace,
-            env=env,
-            text=True,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=20,
-        )
-        (hooks / "ready").unlink()
-        assert result.returncode == 0, result.stderr
-        assert "synthetic-secret" not in result.stdout + result.stderr
-        return result.stdout
+        return account_command(installed_cli, hooks, *args)
 
     command("setup")
     command("config", "downloads", "--folder", str(folder))
@@ -599,7 +608,7 @@ def test_installed_clear(installed_cli, hooks, store):
 
 def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     store = {"win32": "windows", "linux": "linux"}.get(sys.platform, "macos")
-    (hooks / store).touch()
+    config = synthetic_profile(hooks, store)
     # Build a distinct, local-only version without editing the checkout or publishing it.
     source = tmp_path / "다음 버전"
     shutil.copytree(ROOT / "src", source / "src")
@@ -628,22 +637,7 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     def command(*args, error=None):
         executable = shutil.which("naver-mail", path=str(bins))
         assert executable and Path(executable).parent == bins
-        result = subprocess.run(
-            [executable, *args],
-            input="reader\n",
-            cwd=tmp_path,
-            env={**env, "PYTHONPATH": str(hooks)},
-            text=True,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=20,
-        )
-        (hooks / "ready").unlink()
-        assert result.returncode == (1 if error else 0), result.stderr
-        if error:
-            assert error in result.stderr
-        assert "synthetic-secret" not in result.stdout + result.stderr
-        return result.stdout
+        return account_command((executable, tmp_path, env), hooks, *args, error=error)
 
     def install(artifact, expected):
         tool("install", "--reinstall", "--python", sys.executable, str(artifact))
@@ -651,9 +645,6 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
 
     install(next(distributions.glob("*.whl")), version)
     command("setup")
-    config = hooks / (
-        "user/config.json" if store == "macos" else "사용자 설정/naver-mail-mcp/config.json"
-    )
     original = config.read_bytes()
     command("config", "backup")
     command("config", "backup", error="backup_exists")
@@ -674,3 +665,15 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     assert not shutil.which("naver-mail", path=str(bins))
     assert config.read_bytes() == original
     assert (hooks / "entry").read_text() == json.loads(original)["entry"]
+
+
+def test_credential_results_with_legacy_stdout(installed_cli, hooks):
+    config = synthetic_profile(hooks, "macos")
+    account_command(installed_cli, hooks, "setup")
+    executable, workspace, env = installed_cli
+    legacy = executable, workspace, {**env, "PYTHONIOENCODING": "cp1252"}
+    assert "config.backup.json" in account_command(legacy, hooks, "config", "backup")
+    assert config.with_name("config.backup.json").exists()
+    assert "NAVER_MAIL_USERNAME" in account_command(legacy, hooks, "credentials", "clear", "--env")
+    assert "삭제 완료" in account_command(legacy, hooks, "credentials", "clear")
+    assert not (hooks / "entry").exists()

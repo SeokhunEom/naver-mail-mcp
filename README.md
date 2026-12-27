@@ -494,7 +494,7 @@ naver-mail config downloads --folder "/Users/me/Downloads/견적서" --max-mib 1
 1. `naver-mail --version`으로 버전을 기록합니다. 저장소를 쓰면 `naver-mail config`로
    메일 주소를 확인하고 `naver-mail doctor --offline`이 성공한 뒤 `naver-mail config backup`을
    실행합니다. 환경변수만 쓰면 백업을 건너뛰고 진단에 `--env`를 추가합니다.
-2. 백업은 각 OS의 아래 설정 안내에 나온 `config.json` 옆의 `config.backup.json`입니다.
+2. 백업은 앞서 설명한 각 OS의 설정 안내에 나온 `config.json` 옆의 `config.backup.json`입니다.
    형식 버전 1의 주소·저장소 종류·항목 식별자·버전만 담습니다. 주소가 있으므로 비공개로
    보관하세요. `backup_exists`가 뜨면 기존 백업을 버전별로 따로 보관한 뒤 다시 실행하세요.
    메일함 제외 설정과 다운로드 위치도 복구하려면 같은 폴더에 있는 `folders.json`,

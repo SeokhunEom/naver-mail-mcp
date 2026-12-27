@@ -113,12 +113,10 @@ def backup_settings() -> None:
     if settings is None:
         raise MailError("[config_missing] 백업할 일반 설정이 없습니다.")
     path = settings_path().with_name("config.backup.json")
-    if path.exists() or path.is_symlink():
-        raise MailError("[backup_exists] 기존 config.backup.json을 다른 이름으로 보관하세요.")
-    _write_config(path, asdict(settings))
+    _write_config(path, asdict(settings), replace=False)
 
 
-def _write_config(path: Path, data: dict) -> None:
+def _write_config(path: Path, data: dict, *, replace: bool = True) -> None:
     pending = None
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -127,7 +125,16 @@ def _write_config(path: Path, data: dict) -> None:
             stream.write(json.dumps(data).encode())
             stream.flush()
             os.fsync(stream.fileno())
-        pending.replace(path)
+        if replace:
+            pending.replace(path)
+        else:
+            # Publish a complete backup only if the destination is still free.
+            try:
+                path.hardlink_to(pending)
+            except FileExistsError:
+                raise MailError(
+                    "[backup_exists] 기존 config.backup.json을 다른 이름으로 보관하세요."
+                ) from None
     except OSError:
         raise MailError("[config_write] 사용자 설정 폴더의 쓰기 권한을 확인해 주세요.") from None
     finally:
