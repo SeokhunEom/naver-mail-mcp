@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from email.message import EmailMessage
 
+from imapclient.response_parser import parse_fetch_response
+
 
 def sample_mail(subject="프로젝트 일정", body="회의는 내일 오전 10시입니다."):
     mail = EmailMessage()
@@ -20,6 +22,8 @@ class FakeIMAP:
         self.validity = 700
         self.uids = [11, 12, 13]
         self.raw = sample_mail()
+        # A text-only BODYSTRUCTURE may end at the required line count.
+        self.structure = b'("TEXT" "PLAIN" NIL NIL NIL "7BIT" 32 1)'
         self.disappeared = set()
         self.flags = ()
         self.search_error = None
@@ -62,15 +66,22 @@ class FakeIMAP:
 
     def fetch(self, uids, fields):
         self.calls.append(("fetch", list(uids), fields))
-        assert all("BODY.PEEK[" in field for field in fields if "BODY" in field)
+        assert all(
+            field == "BODYSTRUCTURE" or "BODY.PEEK[" in field for field in fields if "BODY" in field
+        )
+        headers = any("HEADER.FIELDS" in field for field in fields)
         result = {}
         for uid in uids:
             if uid in self.disappeared:
                 continue
-            if "HEADER.FIELDS" in fields[0]:
+            if headers:
                 content = {b"BODY[HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)]<0>": self.raw}
             else:
                 content = {b"BODY[]<0>": self.raw, b"RFC822.SIZE": len(self.raw)}
+            if "BODYSTRUCTURE" in fields:
+                assert len(fields) == 2 and headers
+                response = b"1 (UID %d BODYSTRUCTURE %s)" % (uid, self.structure)
+                content.update(parse_fetch_response([response])[uid])
             result[uid] = {
                 **content,
                 b"FLAGS": self.flags,

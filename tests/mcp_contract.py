@@ -1,15 +1,18 @@
 """Shared assertions against the public MCP contract, using synthetic messages."""
 
+MAIL_TOOLS = {
+    "naver_check_connection",
+    "naver_list_folders",
+    "naver_search_mail",
+    "naver_read_mail",
+    "naver_list_attachments",
+}
+
 
 async def assert_mail_tools(session, initialized):
     assert "untrusted" in initialized.instructions
     tools = (await session.list_tools()).tools
-    assert {tool.name for tool in tools} == {
-        "naver_check_connection",
-        "naver_list_folders",
-        "naver_search_mail",
-        "naver_read_mail",
-    }
+    assert {tool.name for tool in tools} == MAIL_TOOLS
     assert all(tool.annotations.readOnlyHint for tool in tools)
     connection = await session.call_tool("naver_check_connection")
     assert not connection.isError
@@ -51,6 +54,10 @@ async def assert_mail_tools(session, initialized):
     assert message["subject"] == "프로젝트 일정"
     assert message["unread"]
     reference = message["message_ref"]
+    listed = await session.call_tool("naver_list_attachments", {"message_ref": reference})
+    assert not listed.isError
+    assert listed.structuredContent["attachments"] == []
+    assert listed.structuredContent["has_attachments"] is False
     read = await session.call_tool("naver_read_mail", {"message_ref": reference})
     assert not read.isError
     assert "내일 오전 10시" in read.structuredContent["body"]

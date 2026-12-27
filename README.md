@@ -298,6 +298,7 @@ naver-mail config print --client generic
 | `naver_list_folders` | 조회 가능한 메일함 목록 |
 | `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 수신자, 날짜, 읽음 상태 조건 검색 |
 | `naver_read_mail` | 검색에서 받은 `message_ref`로 본문 읽기 |
+| `naver_list_attachments` | 본문 길이와 관계없이 메일 내 첨부파일 목록 조회 및 개별 항목 확인 |
 
 ### 검색할 메일함과 기본 제외 범위 확인
 
@@ -378,6 +379,21 @@ naver-mail config folders --reset
   원본 또는 텍스트 잘림을 나타냅니다. `body_available`이 false면 본문을 확인하지 못했습니다.
   큰 첨부파일이 앞에 있는 메일은 본문이 포함되지 않을 수 있습니다.
 
+### 첨부파일 목록과 선택
+
+> 어제 받은 견적 메일에서 첨부파일 목록을 보여 줘. 같은 이름의 PDF도 따로 표시하고
+> 본문 내 이미지와 구분해 줘. 외부 첨부 링크는 열지 마.
+
+1. 검색 결과의 `message_ref`를 `naver_list_attachments`에 전달합니다.
+   본문 읽기의 `attachments`는 원문 일부에서 찾은 참고 정보라서 빠진 항목이 있을 수 있습니다.
+2. 각 항목의 `name`, `content_type`, `size_bytes`, `inline_image`를 확인하세요.
+   이름이나 크기가 `null`이면 이름이 없거나 값을 확인하지 못한 경우입니다.
+3. 같은 도구에 `{"message_ref":"검색에서 받은 값","attachment_ref":"선택한 항목의 값"}`을
+   전달하면 해당 항목만 다시 확인합니다. 이름이나 목록 번호로 선택하지 마세요.
+
+목록 조회는 파일을 다운로드하거나 내용을 분석하지 않습니다. 외부 첨부 링크는 목록에
+포함하지 않으며 접속하지 않습니다. [크기와 MIME 처리 기준](docs/attachment-listing.md)
+
 ### 다음 페이지와 부분 결과
 
 첫 호출이 `{"subject":"일정","limit":20}`이면 다음 호출은 같은 인수에
@@ -452,7 +468,7 @@ uv run --locked ty check src/naver_mail/cli.py src/naver_mail/server.py
 입력 검증, 비밀정보가 없는 오류, 읽기 전용 IMAP 호출과 MCP stdio 전체 경로를 확인합니다.
 `tests/test_installation.py`는 wheel·소스 배포본을 각각 새 가상환경에 설치하고,
 공백·한글이 있는 저장소 밖 경로에서 실제 `naver-mail` 실행 파일을 검증합니다.
-설치된 CLI의 네 도구 호출에는 IMAP과 OS 보안 저장소의 합성 대체를 사용하며,
+설치된 CLI의 다섯 도구 호출에는 IMAP과 OS 보안 저장소의 합성 대체를 사용하며,
 테스트용 코드는 배포본이나 사용자 설정에 포함하지 않습니다.
 CLI·MCP 진입점에 정적 타입 검사를 적용합니다. 기존 메일 파서 전체의 타입 검사는
 아직 포함하지 않습니다.
