@@ -32,3 +32,65 @@ async def assert_mail_tools(session, initialized):
     assert invalid.isError
     malformed = await session.call_tool("naver_read_mail", {"message_ref": "bad"})
     assert malformed.isError
+
+    search, read_tool = (
+        next(t for t in tools if t.name == name)
+        for name in ("naver_search_mail", "naver_read_mail")
+    )
+    limits = search.inputSchema["properties"]["limit"]
+    assert (limits["default"], limits["maximum"]) == (20, 100)
+    assert "recipient" in search.inputSchema["properties"]
+    assert "messages" in search.outputSchema["required"]
+    assert "body_truncated" in read_tool.outputSchema["required"]
+    assert read_tool.inputSchema["properties"]["max_chars"]["maximum"] == 40000
+    page = await session.call_tool(
+        "naver_search_mail",
+        {
+            "folder": "보관함",
+            "recipient": '김 "팀"',
+            "limit": 100,
+        },
+    )
+    assert page.structuredContent["folder"] == "보관함"
+    assert page.structuredContent["limit"] == 100
+    assert message["has_attachments"] is None
+    assert (
+        read.structuredContent["received_at"]
+        == message["received_at"]
+        == "2026-10-31T00:00:00+00:00"
+    )
+    assert read.structuredContent["max_chars"] == 20000
+    assert read.structuredContent["max_raw_bytes"] == 1048576
+
+    for arguments in (
+        {"limit": True},
+        {"limit": "20"},
+        {"limit": 101},
+        {"recipient": "private\n"},
+        {"unread_only": "false"},
+        {"recipent": "private"},
+        {"since": "2026-02-30"},
+        {"since": "2026-10-01", "before": "2026-10-01"},
+    ):
+        rejected = await session.call_tool("naver_search_mail", arguments)
+        assert rejected.isError and rejected.structuredContent["code"] == "invalid_input"
+        assert "private" not in rejected.model_dump_json()
+    assert malformed.structuredContent["code"] == "invalid_reference"
+
+    empty = await session.call_tool("naver_search_mail", {"before_uid": 1})
+    assert empty.structuredContent["limit"] == 20
+    assert empty.structuredContent["messages"] == []
+    assert not empty.structuredContent["has_more"]
+    for size in (999, 40001):
+        rejected = await session.call_tool(
+            "naver_read_mail",
+            {
+                "message_ref": reference,
+                "max_chars": size,
+            },
+        )
+        assert rejected.isError and rejected.structuredContent["code"] == "invalid_input"
+    full = await session.call_tool(
+        "naver_read_mail", {"message_ref": reference, "max_chars": 40000}
+    )
+    assert full.structuredContent["max_chars"] == 40000
