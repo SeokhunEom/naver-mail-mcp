@@ -41,6 +41,8 @@ def store_error_detail(exc: Exception) -> str:
 
         return error_detail(exc)
     status = _status(exc)
+    if status == -25300:
+        return "[store_missing] 키체인 항목이 없습니다."
     if status == -128 or isinstance(exc, PermissionError):
         return "[store_denied] 키체인 접근 요청을 허용해 주세요."
     if status in (-25308, -25293) or isinstance(exc, KeyringLocked):
@@ -187,7 +189,47 @@ def save_credentials(credentials: Credentials, entry: str) -> None:
 def discard_entry(entry: str) -> None:
     if entry == ACCOUNT:
         raise ValueError
+    _delete_entry(entry)
+
+
+def _delete_entry(entry: str) -> None:
     try:
         _credential_store().delete_password(_service(), entry)
     except Exception as exc:
-        raise MailError(store_error_detail(exc)) from None
+        error = MailError(store_error_detail(exc))
+        if error.code != "store_missing":
+            raise error from None
+
+
+def clear_credentials(*, legacy: bool = False) -> str:
+    if legacy and not profile.supports_migration():
+        raise MailError("--legacy는 기존 macOS 연결 전용입니다.")
+    settings = None if legacy else read_settings()
+    if settings is None and not legacy:
+        return "[config_missing] 일반 설정이 없어 삭제하지 않았습니다."
+    try:
+        credentials_for(settings)
+    except MailError as exc:
+        if exc.code == "store_missing":
+            return "[store_missing] 삭제할 항목이 없습니다."
+        raise
+    if not legacy and read_settings() != settings:
+        raise MailError("[config_changed] 설정이 변경되어 삭제를 중단했습니다.")
+    entry = settings.entry if settings else ACCOUNT
+    failure = None
+    try:
+        _delete_entry(entry)
+    except (MailError, KeyboardInterrupt) as exc:
+        failure = exc
+    # A backend may commit the deletion before reporting an error or interruption.
+    try:
+        read_entry(entry)
+    except MailError as exc:
+        if exc.code == "store_missing":
+            return "자격증명 삭제 완료. 일반 설정은 유지했습니다."
+        raise MailError(f"[clear_unverified] 삭제 여부를 확인하지 못했습니다. {exc}") from None
+    except KeyboardInterrupt:
+        raise MailError("[clear_unverified] 삭제 확인이 중단되었습니다.") from None
+    if isinstance(failure, MailError):
+        raise failure
+    raise MailError("[clear_failed] 보안 저장소에 항목이 남아 있습니다.")

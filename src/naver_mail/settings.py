@@ -108,6 +108,16 @@ def activate(settings: Settings) -> None:
     _write_config(settings_path(), asdict(settings))
 
 
+def backup_settings() -> None:
+    settings = read_settings()
+    if settings is None:
+        raise MailError("[config_missing] 백업할 일반 설정이 없습니다.")
+    path = settings_path().with_name("config.backup.json")
+    if path.exists() or path.is_symlink():
+        raise MailError("[backup_exists] 기존 config.backup.json을 다른 이름으로 보관하세요.")
+    _write_config(path, asdict(settings))
+
+
 def _write_config(path: Path, data: dict) -> None:
     pending = None
     try:

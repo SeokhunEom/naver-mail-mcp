@@ -551,3 +551,126 @@ def test_download_settings(installed_cli, tmp_path):
     for args in [("--folder", "../bad"), ("--max-mib", "26"), ("--max-mib", "0")]:
         assert config(*args).returncode != 0
     assert json.loads(config().stdout) == {"folder": str(folder), "max_mib": 1}
+
+
+@pytest.mark.parametrize(
+    "store", ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
+)
+def test_installed_clear(installed_cli, hooks, store):
+    executable, workspace, env = installed_cli
+    (hooks / store).touch()
+    config = hooks / (
+        "user/config.json" if store == "macos" else "사용자 설정/naver-mail-mcp/config.json"
+    )
+    env = {**env, "PYTHONPATH": str(hooks)}
+    ai = hooks / "mcp.json"
+    ai.write_bytes(b"other registration")
+    folder = hooks / "downloads"
+    folder.mkdir()
+    attachment = folder / "mail.txt"
+    attachment.write_bytes(b"keep")
+
+    def command(*args):
+        result = subprocess.run(
+            [executable, *args],
+            input="reader\n",
+            cwd=workspace,
+            env=env,
+            text=True,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+        (hooks / "ready").unlink()
+        assert result.returncode == 0, result.stderr
+        assert "synthetic-secret" not in result.stdout + result.stderr
+        return result.stdout
+
+    command("setup")
+    command("config", "downloads", "--folder", str(folder))
+    previous = {file: file.read_bytes() for file in config.parent.glob("*.json")}
+    assert "삭제 완료" in command("credentials", "clear")
+    assert not (hooks / "entry").exists()
+    assert "store_missing" in command("credentials", "clear")
+    assert {file: file.read_bytes() for file in config.parent.glob("*.json")} == previous
+    assert ai.read_bytes() == b"other registration"
+    assert attachment.read_bytes() == b"keep"
+
+
+def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
+    store = {"win32": "windows", "linux": "linux"}.get(sys.platform, "macos")
+    (hooks / store).touch()
+    # Build a distinct, local-only version without editing the checkout or publishing it.
+    source = tmp_path / "다음 버전"
+    shutil.copytree(ROOT / "src", source / "src")
+    shutil.copy(ROOT / "README.md", source)
+    project = (ROOT / "pyproject.toml").read_text("utf-8")
+    version = tomllib.loads(project)["project"]["version"]
+    newer = version + ".post1"
+    (source / "pyproject.toml").write_text(
+        project.replace(f'version = "{version}"', f'version = "{newer}"'), encoding="utf-8"
+    )
+    bins = tmp_path / "도구 경로"
+    env = {
+        **os.environ,
+        "UV_TOOL_DIR": str(tmp_path / "tools"),
+        "UV_TOOL_BIN_DIR": str(bins),
+        "PYTHONUTF8": "1",
+    }
+    env.pop("PYTHONPATH", None)
+    result = run("uv", "build", "--wheel", cwd=source, env=env)
+    assert result.returncode == 0, result.stderr
+
+    def tool(*args):
+        result = run("uv", "tool", *args, cwd=tmp_path, env=env)
+        assert result.returncode == 0, result.stderr
+
+    def command(*args, error=None):
+        executable = shutil.which("naver-mail", path=str(bins))
+        assert executable and Path(executable).parent == bins
+        result = subprocess.run(
+            [executable, *args],
+            input="reader\n",
+            cwd=tmp_path,
+            env={**env, "PYTHONPATH": str(hooks)},
+            text=True,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+        (hooks / "ready").unlink()
+        assert result.returncode == (1 if error else 0), result.stderr
+        if error:
+            assert error in result.stderr
+        assert "synthetic-secret" not in result.stdout + result.stderr
+        return result.stdout
+
+    def install(artifact, expected):
+        tool("install", "--reinstall", "--python", sys.executable, str(artifact))
+        assert command("--version").strip() == f"naver-mail {expected}"
+
+    install(next(distributions.glob("*.whl")), version)
+    command("setup")
+    config = hooks / (
+        "user/config.json" if store == "macos" else "사용자 설정/naver-mail-mcp/config.json"
+    )
+    original = config.read_bytes()
+    command("config", "backup")
+    command("config", "backup", error="backup_exists")
+    backup = config.with_name("config.backup.json")
+    assert backup.read_bytes() == original and b"synthetic-secret" not in original
+    install(next((source / "dist").glob("*.whl")), newer)
+    command("doctor", "--offline")
+    future = json.dumps({**json.loads(original), "version": 2})
+    config.write_text(future)
+    install(next(distributions.glob("*.tar.gz")), version)
+    for args in [("config", "backup"), ("setup",), ("credentials", "clear")]:
+        command(*args, error="config_version")
+    assert config.read_text() == future and backup.read_bytes() == original
+    config.rename(config.with_name("config.future.json"))
+    shutil.copyfile(backup, config)
+    command("doctor", "--offline")
+    tool("uninstall", "naver-mail-mcp")
+    assert not shutil.which("naver-mail", path=str(bins))
+    assert config.read_bytes() == original
+    assert (hooks / "entry").read_text() == json.loads(original)["entry"]
