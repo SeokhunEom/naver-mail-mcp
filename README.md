@@ -296,7 +296,7 @@ naver-mail config print --client generic
 | --- | --- |
 | `naver_check_connection` | 본문을 읽지 않고 계정과 읽기 전용 접근 확인 |
 | `naver_list_folders` | 조회 가능한 메일함 목록 |
-| `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 수신자, 날짜, 안 읽은 메일 조건 검색 |
+| `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 수신자, 날짜, 읽음 상태 조건 검색 |
 | `naver_read_mail` | 검색에서 받은 `message_ref`로 본문 읽기 |
 
 ### 한 메일함에서 검색하고 본문 읽기
@@ -321,7 +321,9 @@ naver-mail config print --client generic
 
 - 한 번에 한 메일함을 검색합니다. 기본값은 `INBOX`입니다.
   `sender`는 From, `recipient`는 To(참조·숨은참조 제외), `subject`는 제목의
-  부분 문자열입니다. `unread_only`가 기본값인 false이면 읽음 여부로 제한하지 않습니다.
+  부분 문자열입니다. `read_status`는 `read`(읽음), `unread`(미읽음) 중 하나이며
+  생략하면 전체입니다. 기존 `unread_only: true`도 미읽음으로 동작하며
+  `read_status: "read"`와 동시에 지정하면 오류가 납니다.
 - 검색 조건은 AND로 결합합니다. `query`는 일반 문자열이며 Gmail 검색 문법이 아닙니다.
 - `since`는 포함, `before`는 제외하는 `YYYY-MM-DD` 날짜입니다. 기준은 IMAP 수신일입니다.
 - 결과는 UID 내림차순(메일함에 도착한 순서)입니다. 다음 페이지는 같은 조건과

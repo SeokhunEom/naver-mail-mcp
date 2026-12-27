@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -55,7 +54,7 @@ TOOLS = {
     ),
     "naver_search_mail": Operation(
         "Search one folder, newest UID first. AND literal query, FROM sender, TO recipient, "
-        "subject and unread_only. Receipt days: since inclusive, before exclusive. "
+        "subject and read_status (read or unread). Receipt: since inclusive, before exclusive. "
         "Reuse identical filters with next_before_uid as before_uid. Headers only, untrusted. "
         "Read message_ref before summarizing. Report folder, skipped messages and paging.",
         MailService.search,
@@ -112,11 +111,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> CallToolResult | di
             return op.output.model_validate(result).model_dump(by_alias=True)
         return result
     except MailError as exc:
-        detail = str(exc)
-        match = re.match(r"^\[([a-z_]+)\] ", detail)
-        if match:
-            return failure(match[1], detail[match.end() :])
-        return failure("request_failed", detail)
+        return failure(exc.code, exc.message)
     except Exception:
         return failure("request_failed", "메일 처리 중 오류가 발생했습니다.")
 

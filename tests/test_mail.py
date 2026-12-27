@@ -283,3 +283,26 @@ def test_header_display_limit_is_disclosed(connected):
     client, service = connected
     client.raw = sample_mail(subject="a" * 2001)
     assert service.search()["messages"][0]["headers_may_be_truncated"]
+
+
+def test_search_keeps_ascii_special_characters_in_one_literal():
+    from naver_mail import mail
+
+    sent = []
+    client = object.__new__(mail.IMAPClient)
+    client.use_uid = True
+    client._imap = SimpleNamespace(
+        _new_tag=lambda: b"TAG",
+        send=sent.append,
+        _command_complete=lambda *_: ("OK", []),
+        _untagged_response=lambda *_: ("OK", [b"1"]),
+    )
+    assert client.search(["SUBJECT", "(100%)*"], charset="US-ASCII") == [1]
+    assert b'UID SEARCH CHARSET US-ASCII SUBJECT "(100%)*"' in b"".join(sent)
+
+
+def test_read_status_filters_seen_case_insensitively(connected):
+    client, service = connected
+    client.flags = (b"\\seen",)
+    assert service.search(read_status="read")["messages"][0]["unread"] is False
+    assert ("search", ["NOT", "DELETED", "SEEN"], "US-ASCII") in client.calls

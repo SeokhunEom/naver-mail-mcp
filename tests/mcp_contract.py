@@ -63,6 +63,7 @@ async def assert_mail_tools(session, initialized):
     assert read.structuredContent["max_raw_bytes"] == 1048576
 
     for arguments in (
+        {"read_status": "read", "unread_only": True},
         {"limit": True},
         {"limit": "20"},
         {"limit": 101},
