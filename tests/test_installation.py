@@ -333,8 +333,8 @@ def test_installed_doctor_offline_with_legacy_stdout(installed_cli, encoding, re
 
 @pytest.fixture
 def guide_cli(installed_cli, tmp_path):
-    executable, workspace, env = installed_cli
-    folder = tmp_path / "한글 O'Brien & $test (1)"
+    executable, _, env = installed_cli
+    folder = tmp_path / "한글 O'Brien’s & $test (1)"
     folder.mkdir()
     launcher = folder / Path(executable).name
     shutil.copy2(executable, launcher)
@@ -360,8 +360,8 @@ def guide_cli(installed_cli, tmp_path):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b"existing naver-mail")
 
-    def guide(client, *args):
-        result = run(launcher, "config", "print", "--client", client, *args, cwd=tmp_path, env=env)
+    def guide(client):
+        result = run(launcher, "config", "print", "--client", client, cwd=tmp_path, env=env)
         assert result.returncode == 0, result.stderr
         assert not result.stderr
         assert "private-password" not in result.stdout
@@ -372,10 +372,14 @@ def guide_cli(installed_cli, tmp_path):
     return launcher, guide
 
 
+def code_block(output, language):
+    return output.split(f"```{language}\n", 1)[1].split("\n```", 1)[0]
+
+
 def test_desktop_guide(guide_cli):
     launcher, guide = guide_cli
     output = guide("claude-desktop")
-    config = json.loads(output.split("```json\n")[1].split("\n```")[0])
+    config = json.loads(code_block(output, "json"))
     assert config == {"mcpServers": {"naver-mail": {"command": str(launcher), "args": ["serve"]}}}
     for hint in ("macOS", "Windows", "Linux", "완전히 종료", "Connectors", "다른 이름"):
         assert hint in output
@@ -389,7 +393,7 @@ def test_registration_guide(guide_cli, client):
         prefix = ["codex", "mcp", "add"]
         assert "codex mcp remove naver-mail" in output
         assert "CODEX_HOME" in output and "--scope" not in output
-        config = tomllib.loads(output.split("```toml\n")[1].split("\n```")[0])
+        config = tomllib.loads(code_block(output, "toml"))
         assert config["mcp_servers"]["naver-mail"] == {"command": str(launcher), "args": ["serve"]}
     else:
         prefix = ["claude", "mcp", "add", "--transport", "stdio", "--scope", "user"]
@@ -413,7 +417,7 @@ def test_registration_guide(guide_cli, client):
 def test_generic_guide(guide_cli):
     launcher, guide = guide_cli
     output = guide("generic")
-    data = json.loads(output.split("```json\n")[1].split("\n```")[0])
+    data = json.loads(code_block(output, "json"))
     assert data == {"transport": "stdio", "command": str(launcher), "args": ["serve"]}
     for hint in ("공식 문서", "지원하지", "실행하지", "변경하지", "비밀번호", "해제", "재시작"):
         assert hint in output
