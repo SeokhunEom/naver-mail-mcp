@@ -1,6 +1,10 @@
 """MCP integration fixture. This is never referenced by production configuration."""
 
 import asyncio
+import base64
+import json
+import os
+import re
 import sys
 import time
 from datetime import UTC, datetime
@@ -19,6 +23,7 @@ def scenario():
 class ChangingMailbox(FakeIMAP):
     def logout(self):
         super().logout()
+        server.DOWNLOAD_TIMEOUT = 0.2 if scenario() == "short_download" else 120
         server.SEARCH_TIMEOUT = 0.3 if scenario() == "short_next" else 60
 
     def list_folders(self):
@@ -51,6 +56,37 @@ class ChangingMailbox(FakeIMAP):
 
     def fetch(self, uids, fields):
         state = scenario()
+        spec = json.loads(state) if state.startswith("{") else None
+        if state == "maximum":
+            self.structure = b'("APPLICATION" "PDF" NIL NIL NIL "BASE64" 35872340)'
+        if spec:
+            self.structure = (
+                b'("APPLICATION" "PDF" NIL NIL NIL "%s" %s NIL '
+                b'("ATTACHMENT" ("FILENAME" "%s")))'
+                % (spec["encoding"].encode(), str(spec["size"]).encode(), spec["name"].encode())
+            )
+        partial = re.fullmatch(r"BODY.PEEK\[(.+)\]<(\d+)\.(\d+)>", fields[0])
+        if partial and partial[1][0].isdigit():
+            if state == "interrupted":
+                raise ConnectionResetError
+            section, start, count = partial.groups()
+            assert section == ("1" if spec or state == "maximum" else "3")
+            assert int(count) <= 1048576
+            payload = b"SGVs\r\nbG8A"
+            if spec:
+                payload = base64.b64decode(spec["payload"])
+            offset = int(start)
+            key = f"BODY[{section}]<{offset}>".encode()
+            if state == "maximum":
+                # MIME base64 uses 57 source bytes per 76-character line.
+                line = b"UVFR" * 19 + b"\r\n"
+                first, skip = divmod(offset, len(line))
+                lines, rest = divmod(25 * 1048576, 57)
+                payload = line * min(lines - first, int(count) // len(line) + 2)
+                if first + len(payload) // len(line) == lines:
+                    payload += base64.b64encode(b"Q" * rest) + b"\r\n"
+                offset = skip
+            return {uids[0]: {key: payload[offset : offset + int(count)]}}
         if state == "damaged":
             self.structure = (
                 b'(("MESSAGE" "EXTERNAL-BODY" NIL NIL NIL "7BIT" 110 NIL NIL)'
@@ -90,7 +126,7 @@ class ChangingMailbox(FakeIMAP):
                 b'("APPLICATION" "PDF" NIL NIL NIL "BINARY" 3000000 NIL '
                 b'("ATTACHMENT" ("FILENAME" "=?UTF-8?B?7ZWc6riALnBkZg==?=")))'
                 b'("APPLICATION" "PDF" ("NAME*" "UTF-8\'\'%ED%95%9C%EA%B8%80.pdf") '
-                b'NIL NIL "BASE64" 4000000 NIL ("ATTACHMENT" NIL)) "MIXED" NIL NIL)'
+                b'NIL NIL "BASE64" 10 NIL ("ATTACHMENT" NIL)) "MIXED" NIL NIL)'
             )
         if state == "slow":
             time.sleep(0.6)
@@ -119,6 +155,30 @@ def credentials():
 
 if len(sys.argv) > 1:
     pagination.monotonic = lambda: time.monotonic() + (301 if scenario() == "expired" else 0)
+
+real_fsync = os.fsync
+real_unlink = os.unlink
+
+
+def simulate_flush(fd):
+    if scenario() in ("short_download", "cancel_download"):
+        time.sleep(0.6)
+    if scenario() in ("disk_full", "cleanup"):
+        raise OSError(28, "No space left")
+    if scenario() == "permission":
+        raise PermissionError
+    real_fsync(fd)
+
+
+def simulate_unlink(path, **kwargs):
+    if scenario() == "cleanup" and str(path).endswith(".part"):
+        raise PermissionError
+    real_unlink(path, **kwargs)
+
+
+if len(sys.argv) > 1:
+    os.fsync = simulate_flush
+    os.unlink = simulate_unlink
 
 client = ChangingMailbox() if len(sys.argv) > 1 else FakeIMAP()
 server.service = MailService(credential_loader=credentials, client_factory=client.factory)

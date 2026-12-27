@@ -86,6 +86,19 @@ class ListAttachments(MessageRequest):
     attachment_ref: str | None = Field(default=None, max_length=64)
 
 
+class DownloadAttachment(MessageRequest):
+    attachment_ref: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class SavedAttachment(BaseModel):
+    path: str
+    original_name: str | None
+    saved_name: str
+    size_bytes: int = Field(ge=0, le=25 * 1024 * 1024)
+    content_type: str
+    untrusted_content: Literal[True]
+
+
 class ListedAttachment(BaseModel):
     attachment_ref: str
     name: str | None

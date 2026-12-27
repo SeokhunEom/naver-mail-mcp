@@ -1,5 +1,6 @@
 import asyncio
 import os
+import subprocess
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,15 +12,25 @@ from tests.mcp_contract import assert_mail_tools
 
 
 @asynccontextmanager
-async def session_for(*args):
+async def session_for(*args, env=None, requests=None):
     root = Path(__file__).resolve().parents[1]
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "tests.fake_server", *args],
         cwd=str(root),
-        env={**os.environ, "PYTHONPATH": str(root / "src") + os.pathsep + str(root)},
+        env={**os.environ, **(env or {}), "PYTHONPATH": str(root / "src") + os.pathsep + str(root)},
     )
     async with stdio_client(params) as (reader, writer):
+        if requests is not None:
+            send = writer.send
+
+            async def capture(message):
+                request = message.message.root
+                if getattr(request, "method", None) == "tools/call":
+                    requests.append(request.id)
+                await send(message)
+
+            writer.send = capture
         async with ClientSession(reader, writer) as session:
             yield session
 
@@ -185,5 +196,268 @@ def test_unknown_metadata_and_invalid_structure(tmp_path):
             broken = await session.call_tool(tool, args)
             assert broken.isError and broken.structuredContent["code"] == "invalid_structure"
             assert "has_attachments" not in broken.structuredContent
+
+    asyncio.run(run())
+
+
+def download_env(tmp_path, folder, limit=25):
+    home = str(tmp_path.resolve())
+    env = dict(os.environ, HOME=home, USERPROFILE=home, APPDATA=home, XDG_CONFIG_HOME=home)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "naver_mail.cli",
+            "config",
+            "downloads",
+            "--folder",
+            str(folder),
+            "--max-mib",
+            str(limit),
+        ],
+        env=env,
+        check=True,
+    )
+    return env
+
+
+def test_download_selected_file(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "다운로드"
+
+    async def run():
+        async with session_for(str(state), env=download_env(tmp_path, folder)) as session:
+            args, other, *_ = await inbox_references(session)
+            result = await session.call_tool("naver_list_attachments", args)
+            chosen = {
+                "attachment_ref": result.structuredContent["attachments"][2]["attachment_ref"]
+            }
+            tool = "naver_download_attachment"
+            for bad in [
+                args | chosen | {"path": "bad"},
+                other | chosen,
+                args | {"attachment_ref": "https://example.invalid"},
+            ]:
+                assert (await session.call_tool(tool, bad)).isError
+            assert not folder.exists()
+            result = await session.call_tool(tool, args | chosen)
+            assert not result.isError, result
+            assert result.structuredContent == {
+                "path": str(folder / "한글.pdf"),
+                "original_name": "한글.pdf",
+                "saved_name": "한글.pdf",
+                "size_bytes": 6,
+                "content_type": "application/pdf",
+                "untrusted_content": True,
+            }
+            assert (folder / "한글.pdf").read_bytes() == b"Hello\x00"
+            state.write_text("reused")
+            stale = await session.call_tool(tool, args | chosen)
+            assert stale.structuredContent["code"] == "stale_reference"
+
+    asyncio.run(run())
+
+
+async def download(session, args, state, payload, *, encoding="BINARY", size=None, name="a.pdf"):
+    import base64
+    import json
+
+    state.write_text(
+        json.dumps(
+            dict(
+                encoding=encoding,
+                size=len(payload) if size is None else size,
+                name=name,
+                payload=base64.b64encode(payload).decode(),
+            )
+        )
+    )
+    listing = await session.call_tool("naver_list_attachments", args)
+    (file,) = listing.structuredContent["attachments"]
+    return await session.call_tool(
+        "naver_download_attachment", args | {"attachment_ref": file["attachment_ref"]}
+    )
+
+
+def test_download_limits_and_decoding(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "files"
+
+    async def run():
+        async with session_for(str(state), env=download_env(tmp_path, folder, 1)) as session:
+            args, *_ = await inbox_references(session)
+            for encoding, data, size, code in [
+                ("BINARY", b"x", 1048577, "attachment_too_large"),
+                ("BASE64", b"x", 38000000, "attachment_too_large"),
+                ("BINARY", b"x" * 1048577, "NIL", "attachment_too_large"),
+                ("BINARY", b"x" * 1048577, 1, "attachment_too_large"),
+                ("BINARY", b"x", 2, "download_incomplete"),
+                ("BASE64", b"AA==!!", None, "decode_failed"),
+                ("QUOTED-PRINTABLE", b"=ZZ", None, "decode_failed"),
+                ("UNKNOWN", b"x", None, "decode_failed"),
+            ]:
+                result = await download(session, args, state, data, encoding=encoding, size=size)
+                assert result.isError and result.structuredContent["code"] == code, result
+                assert not list(folder.glob("*"))
+            data = b"A" * 1048576
+            result = await download(session, args, state, data)
+            assert not result.isError, result
+            assert Path(result.structuredContent["path"]).read_bytes() == data
+            qp = await download(
+                session, args, state, b"=FF=\r\n=00", encoding="QUOTED-PRINTABLE", name="qp"
+            )
+            assert Path(qp.structuredContent["path"]).read_bytes() == b"\xff\x00"
+
+    asyncio.run(run())
+
+
+def test_download_containment_and_concurrency(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "files"
+    outside = tmp_path.resolve() / "outside"
+    outside.mkdir()
+    folder.mkdir()
+    existing = folder / "한글.pdf"
+    existing.write_bytes(b"existing")
+
+    async def run():
+        async with session_for(str(state), env=download_env(tmp_path, folder)) as session:
+            args, *_ = await inbox_references(session)
+            listing = await session.call_tool("naver_list_attachments", args)
+            ref = listing.structuredContent["attachments"][2]["attachment_ref"]
+            results = await asyncio.gather(
+                *[
+                    session.call_tool("naver_download_attachment", args | {"attachment_ref": ref})
+                    for _ in range(4)
+                ]
+            )
+            assert all(not r.isError for r in results), results
+            paths = {Path(r.structuredContent["path"]) for r in results}
+            assert len(paths) == 4
+            assert all(p.parent == folder and p.read_bytes() == b"Hello\0" for p in paths)
+            assert existing.read_bytes() == b"existing"
+            for name in ["../escape", "/absolute", "NUL.txt", "COM1", "C:bad", ".."]:
+                result = await download(session, args, state, b"safe", name=name)
+                assert not result.isError, result
+                path = Path(result.structuredContent["path"])
+                assert path.parent == folder and path.name != name and path.read_bytes() == b"safe"
+            assert not list(folder.glob("*.part"))
+            if os.name == "nt":
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(folder / "link"), str(outside)], check=True
+                )
+            else:
+                (folder / "link").symlink_to(outside, target_is_directory=True)
+            download_env(tmp_path, folder / "link" / "sub")
+            error = await download(session, args, state, b"safe")
+            assert error.isError and error.structuredContent["code"] == "save_failed"
+            assert not list(outside.iterdir())
+
+    asyncio.run(run())
+
+
+def test_download_interruption_and_cleanup(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "files"
+    folder.mkdir()
+    existing = folder / ".naver-existing.part"
+    existing.write_bytes(b"existing")
+
+    async def run():
+        async with session_for(str(state), env=download_env(tmp_path, folder)) as session:
+            args, *_ = await inbox_references(session)
+            listing = await session.call_tool("naver_list_attachments", args)
+            args.update(
+                attachment_ref=listing.structuredContent["attachments"][2]["attachment_ref"]
+            )
+            for scenario, expected in [
+                ("interrupted", "connect_failed"),
+                ("disk_full", "save_failed"),
+                ("permission", "save_failed"),
+                ("short_download", "download_timeout"),
+                ("cleanup", "cleanup_failed"),
+            ]:
+                state.write_text(scenario)
+                await session.call_tool("naver_check_connection")
+                result = await session.call_tool("naver_download_attachment", args)
+                assert result.isError and result.structuredContent["code"] == expected, result
+                if scenario == "short_download":
+                    await asyncio.sleep(0.7)
+                if scenario == "cleanup":
+                    (left,) = set(folder.iterdir()) - {existing}
+                    assert (
+                        left.suffix == ".part" and left.name in result.structuredContent["message"]
+                    )
+                else:
+                    assert list(folder.iterdir()) == [existing]
+                assert existing.read_bytes() == b"existing"
+
+    asyncio.run(run())
+
+
+def test_cancel_in_progress_download(tmp_path):
+    from mcp import McpError, types
+
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "files"
+    requests = []
+
+    async def run():
+        env = download_env(tmp_path, folder)
+        async with session_for(str(state), env=env, requests=requests) as session:
+            args, *_ = await inbox_references(session)
+            listing = await session.call_tool("naver_list_attachments", args)
+            args.update(
+                attachment_ref=listing.structuredContent["attachments"][2]["attachment_ref"]
+            )
+            state.write_text("cancel_download")
+            task = asyncio.create_task(session.call_tool("naver_download_attachment", args))
+            async with asyncio.timeout(5):
+                while not list(folder.glob("*.part")):
+                    await asyncio.sleep(0.01)
+            await session.send_notification(
+                types.ClientNotification(
+                    types.CancelledNotification(
+                        params=types.CancelledNotificationParams(requestId=requests[-1])
+                    )
+                )
+            )
+            try:
+                result = await task
+                assert result.isError
+            except McpError as exc:
+                assert "cancel" in str(exc).lower()
+            await asyncio.sleep(0.8)
+            assert not list(folder.iterdir())
+
+    asyncio.run(run())
+
+
+def test_download_default_limit_with_wrapped_base64(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("maximum")
+    folder = tmp_path.resolve() / "files"
+
+    async def run():
+        async with session_for(str(state), env=download_env(tmp_path, folder)) as session:
+            args, *_ = await inbox_references(session)
+            listing = await session.call_tool("naver_list_attachments", args)
+            args.update(
+                attachment_ref=listing.structuredContent["attachments"][0]["attachment_ref"]
+            )
+            result = await session.call_tool("naver_download_attachment", args)
+            assert not result.isError, result
+            assert result.structuredContent["original_name"] is None
+            assert result.structuredContent["size_bytes"] == 26214400
+            assert Path(result.structuredContent["path"]).read_bytes() == b"Q" * 26214400
+            assert len(str(result.content)) < 4096
+            page = await session.call_tool("naver_search_mail", {"folder": "INBOX"})
+            assert all(item["unread"] for item in page.structuredContent["messages"])
 
     asyncio.run(run())

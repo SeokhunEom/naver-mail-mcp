@@ -6,6 +6,7 @@ MAIL_TOOLS = {
     "naver_search_mail",
     "naver_read_mail",
     "naver_list_attachments",
+    "naver_download_attachment",
 }
 
 
@@ -13,7 +14,12 @@ async def assert_mail_tools(session, initialized):
     assert "untrusted" in initialized.instructions
     tools = (await session.list_tools()).tools
     assert {tool.name for tool in tools} == MAIL_TOOLS
-    assert all(tool.annotations.readOnlyHint for tool in tools)
+    for tool in tools:
+        download = tool.name == "naver_download_attachment"
+        assert tool.annotations.readOnlyHint is (not download)
+        if download:
+            assert "로컬 파일" in tool.description
+            assert tool.annotations.idempotentHint is False
     connection = await session.call_tool("naver_check_connection")
     assert not connection.isError
     assert connection.structuredContent["connected"]

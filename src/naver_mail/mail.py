@@ -28,10 +28,11 @@ from .contracts import (
     ReadStatus,
 )
 from .credentials import Credentials, load_credentials
+from .downloads import Download, receive, save_attachment, too_large
 from .errors import MailError
 from .folders import folder_scope
 from .pagination import PER_FOLDER, Candidate, CursorStore, Results, mismatch, resolve_scope
-from .settings import Exclusions
+from .settings import Exclusions, download_settings
 
 SEARCH_TIMEOUT = 60
 MAX_HEADER_BYTES = 32 * 1024
@@ -40,6 +41,32 @@ HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
 
 class IMAPClient(imapclient.IMAPClient):
     """Complete IMAPClient 3.0.1 quoting for our flat SEARCH criteria."""
+
+    def fetch(self, messages, data, modifiers=None):
+        # imaplib allocates literals before IMAPClient returns the parsed FETCH.
+        # Bound even a server that ignores the requested partial section range.
+        partial = None
+        if isinstance(data, list) and len(data) == 1 and isinstance(data[0], str):
+            partial = re.fullmatch(r"BODY\.PEEK\[[0-9.]+\]<\d+\.(\d+)>", data[0])
+        if not partial:
+            return super().fetch(messages, data, modifiers)
+        remaining = int(partial[1])
+        read = self._imap.read
+
+        def bounded_read(size):
+            nonlocal remaining
+            if size > remaining:
+                with suppress(Exception):
+                    self.shutdown()
+                raise too_large()
+            remaining -= size
+            return read(size)
+
+        self._imap.read = bounded_read
+        try:
+            return super().fetch(messages, data, modifiers)
+        finally:
+            self._imap.read = read
 
     def _raw_command(self, command, args, uid=True):
         if command == b"SEARCH":
@@ -514,7 +541,8 @@ class MailService:
                 results.failed[name] = "fetch_failed"
         return [messages[item] for item in page if item in messages]
 
-    def _fetch_message(self, ref: MessageReference, fields: list[str]) -> dict:
+    @contextmanager
+    def _message(self, ref: MessageReference, fields: list[str]):
         folder, uid = ref.folder, ref.uid
         credentials = self._get_credentials()
         if ref.account_hash != hashlib.sha256(credentials.username.encode()).hexdigest()[:24]:
@@ -532,20 +560,37 @@ class MailService:
                     "메일이 이동되었거나 삭제되었습니다. 다시 검색해 주세요.",
                     code="message_missing",
                 )
-            return fetched[uid]
+            yield client, fetched[uid]
+
+    def _fetch_message(self, ref: MessageReference, fields: list[str]) -> dict:
+        with self._message(ref, fields) as (_, data):
+            return data
 
     @staticmethod
     def _check_identity(ref: MessageReference, parsed: dict) -> None:
         if _mail_identity(parsed) != ref.identity:
             raise MailError("메일 식별 정보가 다릅니다. 다시 검색하세요.", code="stale_reference")
 
-    def list_attachments(self, message_ref: str, attachment_ref: str | None = None) -> dict:
+    @contextmanager
+    def _attachments(self, message_ref, attachment_ref):
         validate_selection(attachment_ref)
         ref = _decode_reference(message_ref)
-        data = self._fetch_message(ref, [HEADER_FETCH, "BODYSTRUCTURE"])
-        header = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
-        self._check_identity(ref, parse_mail(header))
-        files = list_parts(data.get(b"BODYSTRUCTURE"), message_ref, attachment_ref)
+        with self._message(ref, [HEADER_FETCH, "BODYSTRUCTURE"]) as (client, data):
+            header = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
+            self._check_identity(ref, parse_mail(header))
+            parts = list_parts(data.get(b"BODYSTRUCTURE"), message_ref, attachment_ref)
+            yield client, ref.uid, parts
+
+    def download_attachment(self, message_ref: str, attachment_ref: str, job: Download) -> dict:
+        settings = download_settings()
+        with self._attachments(message_ref, attachment_ref) as (client, uid, parts):
+            (part,) = parts
+            data = receive(client, uid, part, job, settings["max_mib"])
+        return save_attachment(part, job, settings["folder"], data)
+
+    def list_attachments(self, message_ref: str, attachment_ref: str | None = None) -> dict:
+        with self._attachments(message_ref, attachment_ref) as (_, _, parts):
+            files = [part.metadata for part in parts]
         return {
             "message_ref": message_ref,
             "attachments": files,
