@@ -28,10 +28,7 @@ def run(*args, cwd, env):
 @pytest.fixture(scope="session")
 def distributions(tmp_path_factory):
     if supplied := os.environ.get("NAVER_MAIL_TEST_DIST"):
-        destination = Path(supplied).resolve(strict=True)
-        for pattern in ("*.whl", "*.tar.gz"):
-            assert len(list(destination.glob(pattern))) == 1, pattern
-        return destination
+        return Path(supplied).resolve(strict=True)
     destination = tmp_path_factory.mktemp("배포 산출물")
     result = run("uv", "build", "--out-dir", str(destination), cwd=ROOT, env=os.environ)
     assert result.returncode == 0, result.stderr
@@ -48,7 +45,7 @@ def installed_cli(request, distributions, tmp_path_factory):
     assert result.returncode == 0, result.stderr
     scripts = environment / ("Scripts" if os.name == "nt" else "bin")
     python = scripts / ("python.exe" if os.name == "nt" else "python")
-    artifact = next(distributions.glob(request.param))
+    (artifact,) = distributions.glob(request.param)
     result = run(
         "uv", "pip", "install", "--python", str(python), str(artifact), cwd=workspace, env=env
     )
@@ -650,7 +647,8 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
         tool("install", "--reinstall", "--python", sys.executable, str(artifact))
         assert command("--version").strip() == f"naver-mail {expected}"
 
-    install(next(distributions.glob("*.whl")), version)
+    (wheel,) = distributions.glob("*.whl")
+    install(wheel, version)
     command("setup")
     original = config.read_bytes()
     command("config", "backup")
@@ -661,7 +659,8 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     command("doctor", "--offline")
     future = json.dumps({**json.loads(original), "version": 2})
     config.write_text(future)
-    install(next(distributions.glob("*.tar.gz")), version)
+    (sdist,) = distributions.glob("*.tar.gz")
+    install(sdist, version)
     for args in [("config", "backup"), ("setup",), ("credentials", "clear")]:
         command(*args, error="config_version")
     assert config.read_text() == future and backup.read_bytes() == original

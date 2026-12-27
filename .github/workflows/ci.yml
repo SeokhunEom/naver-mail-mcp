@@ -99,6 +99,7 @@ jobs:
             echo
             echo "[자동 검사]($source/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT) 통과 · Linux, macOS, Windows / Python 3.11, 3.14"
             echo "wheel과 소스 배포본 격리 설치, 합성 설정·검색·읽기·첨부 저장을 확인했습니다."
+            echo "Linux 전용 Secret Service 검사는 macOS·Windows 결과에서 제외합니다."
             echo "실제 OS 보안 저장소, 네이버 로그인, AI 연결은 모두 미검증입니다."
             echo "[설치]($source/blob/$SOURCE_SHA/README.md#산출물-설치) · [지원 범위]($source/blob/$SOURCE_SHA/docs/prerelease.md)"
             echo
