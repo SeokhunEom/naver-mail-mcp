@@ -17,6 +17,7 @@ from typing import NamedTuple
 import imapclient
 from imapclient.exceptions import LoginError
 
+from .attachments import list_parts, validate_selection
 from .contracts import (
     DEFAULT_CHARS,
     DEFAULT_PAGE,
@@ -513,48 +514,65 @@ class MailService:
                 results.failed[name] = "fetch_failed"
         return [messages[item] for item in page if item in messages]
 
-    def read(self, message_ref: str, max_chars: int = DEFAULT_CHARS) -> dict:
-        integer(max_chars, "max_chars", 1000, MAX_CHARS)
-        ref = _decode_reference(message_ref)
+    def _fetch_message(self, ref: MessageReference, fields: list[str]) -> dict:
         folder, uid = ref.folder, ref.uid
         credentials = self._get_credentials()
         if ref.account_hash != hashlib.sha256(credentials.username.encode()).hexdigest()[:24]:
             raise MailError("현재 계정에서 다시 검색해 주세요.", code="account_mismatch")
         # Retain one credential snapshot so account changes cannot cross message references.
-        service = MailService(credentials, self._client_factory)
-        with service.session() as (client, _):
+        with self.session(credentials) as (client, _):
             selected = self.select(client, folder)
             if selected.get(b"UIDVALIDITY") != ref.validity:
                 raise MailError(
                     "메일함 식별 정보가 변경되었습니다. 다시 검색하세요.", code="stale_reference"
                 )
-            fetched = client.fetch(
-                [uid], [f"BODY.PEEK[]<0.{MAX_RAW_BYTES}>", "RFC822.SIZE", "INTERNALDATE"]
-            )
+            fetched = client.fetch([uid], fields)
             if uid not in fetched:
                 raise MailError(
                     "메일이 이동되었거나 삭제되었습니다. 다시 검색해 주세요.",
                     code="message_missing",
                 )
-            raw = _body_bytes(fetched[uid], b"BODY[]")[:MAX_RAW_BYTES]
-            raw_size = fetched[uid].get(b"RFC822.SIZE")
-            truncated = (
-                raw_size > len(raw) if isinstance(raw_size, int) else len(raw) >= MAX_RAW_BYTES
-            )
-            parsed = parse_mail(raw, max_chars)
-            if _mail_identity(parsed) != ref.identity:
-                raise MailError(
-                    "메일 식별 정보가 다릅니다. 다시 검색하세요.", code="stale_reference"
-                )
-            return {
-                "message_ref": message_ref,
-                "folder": folder,
-                **parsed,
-                "received_at": _received_at(fetched[uid]),
-                "has_attachments": True if parsed["attachments"] else None,
-                "max_chars": max_chars,
-                "max_raw_bytes": MAX_RAW_BYTES,
-                "raw_truncated": truncated,
-                "body_truncated": truncated or parsed["body_truncated"],
-                "untrusted_content": True,
-            }
+            return fetched[uid]
+
+    @staticmethod
+    def _check_identity(ref: MessageReference, parsed: dict) -> None:
+        if _mail_identity(parsed) != ref.identity:
+            raise MailError("메일 식별 정보가 다릅니다. 다시 검색하세요.", code="stale_reference")
+
+    def list_attachments(self, message_ref: str, attachment_ref: str | None = None) -> dict:
+        validate_selection(attachment_ref)
+        ref = _decode_reference(message_ref)
+        data = self._fetch_message(ref, [HEADER_FETCH, "BODYSTRUCTURE"])
+        header = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
+        self._check_identity(ref, parse_mail(header))
+        files = list_parts(data.get(b"BODYSTRUCTURE"), message_ref, attachment_ref)
+        return {
+            "message_ref": message_ref,
+            "attachments": files,
+            "has_attachments": bool(files),
+            "untrusted_content": True,
+        }
+
+    def read(self, message_ref: str, max_chars: int = DEFAULT_CHARS) -> dict:
+        integer(max_chars, "max_chars", 1000, MAX_CHARS)
+        ref = _decode_reference(message_ref)
+        data = self._fetch_message(
+            ref, [f"BODY.PEEK[]<0.{MAX_RAW_BYTES}>", "RFC822.SIZE", "INTERNALDATE"]
+        )
+        raw = _body_bytes(data, b"BODY[]")[:MAX_RAW_BYTES]
+        raw_size = data.get(b"RFC822.SIZE")
+        truncated = raw_size > len(raw) if isinstance(raw_size, int) else len(raw) >= MAX_RAW_BYTES
+        parsed = parse_mail(raw, max_chars)
+        self._check_identity(ref, parsed)
+        return {
+            "message_ref": message_ref,
+            "folder": ref.folder,
+            **parsed,
+            "received_at": _received_at(data),
+            "has_attachments": True if parsed["attachments"] else None,
+            "max_chars": max_chars,
+            "max_raw_bytes": MAX_RAW_BYTES,
+            "raw_truncated": truncated,
+            "body_truncated": truncated or parsed["body_truncated"],
+            "untrusted_content": True,
+        }

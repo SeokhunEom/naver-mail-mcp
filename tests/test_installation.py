@@ -14,7 +14,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from tests.mcp_contract import assert_mail_tools
+from tests.mcp_contract import MAIL_TOOLS, assert_mail_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,7 +112,7 @@ def run_server_check(installed_cli, tmp_path, caplog, check, *, hooks=None, args
 
 def test_installed_server_discovers_tools_without_credentials(installed_cli, tmp_path, caplog):
     async def discover(session, initialized):
-        assert len((await session.list_tools()).tools) == 4
+        assert {tool.name for tool in (await session.list_tools()).tools} == MAIL_TOOLS
 
     run_server_check(installed_cli, tmp_path, caplog, discover)
 

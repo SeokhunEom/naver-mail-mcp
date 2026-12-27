@@ -33,8 +33,11 @@ class Search(Arguments):
     cursor: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{32}$")
 
 
-class Read(Arguments):
+class MessageRequest(Arguments):
     message_ref: str = Field(min_length=1, max_length=MAX_REFERENCE)
+
+
+class Read(MessageRequest):
     max_chars: int = Field(default=DEFAULT_CHARS, ge=1000, le=MAX_CHARS)
 
 
@@ -77,6 +80,26 @@ class SearchPage(BaseModel):
 class Attachment(BaseModel):
     name: str
     content_type: str
+
+
+class ListAttachments(MessageRequest):
+    attachment_ref: str | None = Field(default=None, max_length=64)
+
+
+class ListedAttachment(BaseModel):
+    attachment_ref: str
+    name: str | None
+    content_type: str
+    size_bytes: int | None
+    inline_image: bool
+    decoding_warning: bool
+
+
+class AttachmentList(BaseModel):
+    message_ref: str
+    attachments: list[ListedAttachment]
+    has_attachments: bool
+    untrusted_content: Literal[True]
 
 
 class Message(Evidence):
