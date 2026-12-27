@@ -26,7 +26,11 @@ naver-mail = "naver_mail.cli:main"
 packages = ["src/naver_mail"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/naver_mail", "pyproject.toml", "README.md", "uv.lock"]
+include = [
+    "src/naver_mail", "pyproject.toml", "README.md", "uv.lock",
+    "CHANGELOG.md", "docs/first-use.md", "docs/attachment-listing.md",
+    "docs/search-pagination.md", "docs/installable-cli.md", ".github/workflows/ci.yml",
+]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.14,<1", "ty>=0.0.1,<1"]
