@@ -64,26 +64,16 @@ def _finish(previous: Settings | None, candidate: Settings) -> Settings:
 
 
 def configure_folders(junk: str | None, trash: str | None, reset: bool, use_env: bool) -> dict:
-    from dataclasses import replace
-
-    from .credentials import active_settings, credentials_for, environment_credentials
-    from .settings import Exclusions
+    from .credentials import environment_credentials, load_credentials
+    from .settings import Exclusions, read_exclusions, save_exclusions
 
     changing = junk is not None or trash is not None
-    if (reset and changing) or (use_env and (reset or changing)):
-        raise MailError(
-            "[invalid_exclusions] --env 또는 --reset과 제외 지정을 함께 쓸 수 없습니다."
-        )
-    if use_env:
-        return MailService(environment_credentials()).list_folders()
-
-    current = active_settings()
-    credentials = credentials_for(current)
-    if not changing and not reset:
-        return MailService(credentials).list_folders()
-    if current is None:
-        raise MailError("[config_missing] naver-mail setup --migrate 후 다시 시도하세요.")
-    exclusions = None
+    if reset and changing:
+        raise MailError("[invalid_exclusions] --reset과 제외 지정을 함께 쓸 수 없습니다.")
+    credentials = environment_credentials() if use_env else load_credentials()
+    exclusions = read_exclusions(credentials.username)
+    if reset:
+        exclusions = None
     if changing:
         try:
             if junk is None or trash is None:
@@ -93,10 +83,9 @@ def configure_folders(junk: str | None, trash: str | None, reset: bool, use_env:
             raise MailError(
                 "[invalid_exclusions] INBOX 이외의 서로 다른 --junk와 --trash를 지정하세요."
             ) from None
-    result = MailService(replace(credentials, exclusions=exclusions)).list_folders()
+    result = MailService(credentials).list_folders(exclusions)
     if changing and result["scope_status"] != "user":
         raise MailError("[invalid_exclusions] 목록에서 선택 가능한 정확한 이름을 확인하세요.")
-    if read_settings() != current:
-        raise MailError("[config_changed] 다른 설정 작업이 완료되었습니다.")
-    activate(replace(current, version=2 if changing else 1, exclusions=exclusions))
+    if changing or reset:
+        save_exclusions(credentials.username, exclusions)
     return result

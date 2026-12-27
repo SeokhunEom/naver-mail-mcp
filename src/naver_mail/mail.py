@@ -28,6 +28,7 @@ from .contracts import (
 from .credentials import Credentials, load_credentials
 from .errors import MailError
 from .folders import folder_scope
+from .settings import Exclusions
 
 MAX_HEADER_BYTES = 32 * 1024
 HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
@@ -255,8 +256,10 @@ class MailService:
         client_factory=None,
         *,
         credential_loader: Callable[[], Credentials] = load_credentials,
+        exclusion_loader: Callable[[str], Exclusions | None] | None = None,
     ):
         self._credential_loader = credential_loader
+        self._exclusion_loader = exclusion_loader
         self._credentials = credentials
         self._client_factory = client_factory or IMAPClient
 
@@ -264,8 +267,8 @@ class MailService:
         return self._credentials or self._credential_loader()
 
     @contextmanager
-    def session(self, credentials: Credentials | None = None):
-        credentials = credentials or self._get_credentials()
+    def session(self):
+        credentials = self._get_credentials()
         client = None
         try:
             client = self._client_factory(
@@ -326,10 +329,11 @@ class MailService:
                 raise MailError("받은메일함 읽기 전용 접근 실패", code="readonly_failed") from None
             return {"connected": True, "read_only": True, "inbox_count": selected.get(b"EXISTS")}
 
-    def list_folders(self) -> dict:
-        credentials = self._get_credentials()
-        with self.session(credentials) as (client, _):
-            return folder_scope(client.list_folders(), credentials.exclusions).model_dump()
+    def list_folders(self, exclusions: Exclusions | None = None) -> dict:
+        with self.session() as (client, account):
+            if self._exclusion_loader:
+                exclusions = self._exclusion_loader(account)
+            return folder_scope(client.list_folders(), exclusions).model_dump()
 
     def search(
         self,
