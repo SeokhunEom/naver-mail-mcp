@@ -250,3 +250,16 @@ def test_environment_errors_never_fall_back(terminal, monkeypatch, username, pas
     output = invoke("setup", "--env", status=1)
     assert f"[{code}]" in output
     assert "설정 없음" in invoke("config")
+
+
+def test_exclusions_do_not_follow_account_replacement(terminal):
+    invoke, _, _ = terminal
+    invoke("setup")
+    args = ("config", "folders")
+    selected = invoke(*args, "--junk", "Spam", "--trash", "삭제 & 보관 ")
+    assert json.loads(selected)["scope_status"] == "user"
+    assert json.loads(invoke(*args, "--reset"))["scope_status"] == "server"
+    invoke(*args, "--junk", "Spam", "--trash", "삭제 & 보관 ")
+    invoke("setup", user="another")
+    assert json.loads(invoke(*args))["scope_status"] == "server"
+    assert "exclusions" not in json.loads(settings.settings_path().read_text())

@@ -27,6 +27,7 @@ from .contracts import (
 )
 from .credentials import Credentials, load_credentials
 from .errors import MailError
+from .folders import folder_scope
 
 MAX_HEADER_BYTES = 32 * 1024
 HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
@@ -263,8 +264,8 @@ class MailService:
         return self._credentials or self._credential_loader()
 
     @contextmanager
-    def session(self):
-        credentials = self._get_credentials()
+    def session(self, credentials: Credentials | None = None):
+        credentials = credentials or self._get_credentials()
         client = None
         try:
             client = self._client_factory(
@@ -326,13 +327,9 @@ class MailService:
             return {"connected": True, "read_only": True, "inbox_count": selected.get(b"EXISTS")}
 
     def list_folders(self) -> dict:
-        with self.session() as (client, _):
-            folders = []
-            for flags, _delimiter, name in client.list_folders():
-                if any(flag.lower() == b"\\noselect" for flag in flags):
-                    continue
-                folders.append({"name": clean(name, 500)})
-            return {"folders": folders, "untrusted_content": True}
+        credentials = self._get_credentials()
+        with self.session(credentials) as (client, _):
+            return folder_scope(client.list_folders(), credentials.exclusions).model_dump()
 
     def search(
         self,

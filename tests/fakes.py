@@ -79,4 +79,12 @@ class FakeIMAP:
         return result
 
     def list_folders(self):
-        return [((), b"/", "INBOX"), ((), b"/", "보관함"), ((b"\\Noselect",), b"/", "parent")]
+        return [
+            ((), b"/", "INBOX"),
+            ((), b"/", "보관함"),
+            ((b"\\Noselect",), b"/", "parent"),
+            ((b"\\Sent",), b"/", "보낸메일함"),
+            ((), b"/", "보관함/휴지통"),
+            ((b"\\jUnK",), b"/", "Spam"),
+            ((b"\\Trash",), b"/", "삭제 & 보관 "),
+        ]

@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+import json
 import sys
 import warnings
 from importlib.metadata import PackageNotFoundError, version
@@ -54,6 +55,7 @@ def setup(migrate: bool) -> None:
             ) from None
         credentials = make_credentials(username, password)
     settings = configure(credentials)
+    print("전체 검색 예정 범위와 제외 대상 확인: naver-mail config folders")
     print(f"설정 완료. {settings.username} 읽기 전용 접근과 보안 저장소 재조회를 확인했습니다.")
 
 
@@ -98,7 +100,13 @@ def main() -> None:
     server = commands.add_parser("serve", help=serve_help, allow_abbrev=False)
     server.add_argument("--env", action="store_true", help=env_help)
     config = commands.add_parser("config", help=config_help)
-    guide = config.add_subparsers(dest="action").add_parser("print", allow_abbrev=False)
+    actions = config.add_subparsers(dest="action")
+    folders = actions.add_parser("folders", allow_abbrev=False)
+    folders.add_argument("--junk")
+    folders.add_argument("--trash")
+    folders.add_argument("--reset", action="store_true")
+    folders.add_argument("--env", action="store_true", help=env_help)
+    guide = actions.add_parser("print", allow_abbrev=False)
     guide.add_argument("--client", required=True, choices=GUIDES)
     wizard = commands.add_parser("setup", help=setup_help, allow_abbrev=False)
     mode = wizard.add_mutually_exclusive_group()
@@ -122,7 +130,23 @@ def main() -> None:
     elif args.command in ("setup", "config"):
         try:
             if args.command == "config":
-                if args.action == "print":
+                if args.action == "folders":
+                    from .setup import configure_folders
+
+                    scope = configure_folders(args.junk, args.trash, args.reset, args.env)
+                    output = json.dumps(scope, ensure_ascii=False, indent=2)
+                    try:
+                        print(output)
+                    except UnicodeEncodeError:
+                        print(json.dumps(scope, indent=2))
+                    if scope["scope_status"] == "confirmation_required":
+                        print(
+                            "제외 미확정. 환경변수 모드에서는 저장할 수 없습니다."
+                            if args.env
+                            else "제외 미확정. naver-mail config folders --junk 이름 --trash 이름",
+                            file=sys.stderr,
+                        )
+                elif args.action == "print":
                     output = connection_guide(args.client)
                     try:
                         print(output)
