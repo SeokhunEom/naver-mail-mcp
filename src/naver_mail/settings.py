@@ -227,7 +227,9 @@ def download_settings(folder: str | None = None, max_mib: int | None = None) -> 
         or ".." in Path(data["folder"]).parts
         or re.search(r"[\x00-\x1f\ud800-\udfff]", data["folder"])
     ):
-        raise MailError("[download_config] 다운로드 폴더 절대경로와 1~25 MiB 설정을 확인하세요.")
+        raise MailError(
+            f"[download_config] 다운로드 폴더 절대경로와 1~{MAX_MIB} MiB 설정을 확인하세요."
+        )
     if folder is not None or max_mib is not None:
         _write_config(path, data)
     return data

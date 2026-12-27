@@ -85,7 +85,7 @@ def _parts(node, path=()):
         if info:
             if not path:  # Section 1 would select the first child of a multipart root.
                 raise ValueError
-            yield path, node, info
+            yield path, node, info, b"binary", None
             return
         for index, child in enumerate(node[0], 1):
             yield from _parts(child, (*path, index))
@@ -106,13 +106,13 @@ def _parts(node, path=()):
     info = _file_info(node, major, minor, offset, node[2])
     if info is None:
         return
-    encoding = node[5].lower() if isinstance(node[5], bytes) else None
+    encoding = node[5].lower() if isinstance(node[5], bytes) else b""
+    size = node[6] if type(node[6]) is int and node[6] >= 0 else None
     if encoding in (b"7bit", b"8bit", b"binary"):
-        if type(node[6]) is int and node[6] >= 0:
-            info["size_bytes"] = node[6]
+        info["size_bytes"] = size
     elif encoding not in (b"base64", b"quoted-printable"):
         info["decoding_warning"] = True
-    yield path or (1,), node, info
+    yield path or (1,), node, info, encoding, size
 
 
 def validate_selection(selection: str | None) -> None:
@@ -137,18 +137,15 @@ class Part:
 def list_parts(structure, message_ref: str, selection: str | None) -> list[Part]:
     files = []
     try:
-        for section, node, metadata in _parts(structure):
+        for section, node, metadata, encoding, size in _parts(structure):
             digest = hashlib.sha256(repr((message_ref, section, tuple(node))).encode()).hexdigest()
             if selection is None or selection == digest:
-                multipart = isinstance(node[0], list)
-                encoding = b"binary" if multipart else node[5]
-                size = None if multipart else node[6]
                 files.append(
                     Part(
                         {"attachment_ref": digest, **metadata},
                         ".".join(map(str, section)),
-                        encoding.lower() if isinstance(encoding, bytes) else b"",
-                        size if type(size) is int and size >= 0 else None,
+                        encoding,
+                        size,
                     )
                 )
     except (ValueError, TypeError, AttributeError, RecursionError):

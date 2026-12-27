@@ -12,7 +12,7 @@ from tests.mcp_contract import assert_mail_tools
 
 
 @asynccontextmanager
-async def session_for(*args, env=None, requests=None):
+async def session_for(*args, env=None, requests=None, errlog=sys.stderr):
     root = Path(__file__).resolve().parents[1]
     params = StdioServerParameters(
         command=sys.executable,
@@ -20,7 +20,7 @@ async def session_for(*args, env=None, requests=None):
         cwd=str(root),
         env={**os.environ, **(env or {}), "PYTHONPATH": str(root / "src") + os.pathsep + str(root)},
     )
-    async with stdio_client(params) as (reader, writer):
+    async with stdio_client(params, errlog=errlog) as (reader, writer):
         if requests is not None:
             send = writer.send
 
@@ -200,7 +200,7 @@ def test_unknown_metadata_and_invalid_structure(tmp_path):
     asyncio.run(run())
 
 
-def download_env(tmp_path, folder, limit=25):
+def download_env(tmp_path, folder, limit=None):
     home = str(tmp_path.resolve())
     env = dict(os.environ, HOME=home, USERPROFILE=home, APPDATA=home, XDG_CONFIG_HOME=home)
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
@@ -213,8 +213,7 @@ def download_env(tmp_path, folder, limit=25):
             "downloads",
             "--folder",
             str(folder),
-            "--max-mib",
-            str(limit),
+            *(["--max-mib", str(limit)] if limit is not None else []),
         ],
         env=env,
         check=True,
@@ -461,3 +460,37 @@ def test_download_default_limit_with_wrapped_base64(tmp_path):
             assert all(item["unread"] for item in page.structuredContent["messages"])
 
     asyncio.run(run())
+
+
+def test_download_reports_late_cleanup_failure(tmp_path):
+    state = tmp_path / "state"
+    state.write_text("attachments")
+    folder = tmp_path.resolve() / "files"
+    log = tmp_path / "stderr"
+
+    async def run(errlog):
+        env = download_env(tmp_path, folder)
+        async with session_for(str(state), env=env, errlog=errlog) as session:
+            args, *_ = await inbox_references(session)
+            listing = await session.call_tool("naver_list_attachments", args)
+            args.update(
+                attachment_ref=listing.structuredContent["attachments"][2]["attachment_ref"]
+            )
+            state.write_text("late_cleanup")
+            await session.call_tool("naver_check_connection")
+            result = await session.call_tool("naver_download_attachment", args)
+            assert result.isError and result.structuredContent["code"] == "download_timeout"
+            await asyncio.sleep(1)
+            (temp,) = folder.iterdir()
+            assert temp.suffix == ".part" and temp.name in result.structuredContent["message"]
+            assert b"cleanup_failed" in log.read_bytes() and temp.name.encode() in log.read_bytes()
+            if os.name != "nt":
+                state.write_text("after_link")
+                await session.call_tool("naver_check_connection")
+                result = await session.call_tool("naver_download_attachment", args)
+                assert result.isError and result.structuredContent["code"] == "cleanup_failed"
+                assert "한글.pdf" in result.structuredContent["message"]
+                assert (folder / "한글.pdf").read_bytes() == b"Hello\0"
+
+    with log.open("w") as errlog:
+        asyncio.run(run(errlog))

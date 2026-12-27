@@ -6,6 +6,7 @@ import quopri
 import re
 import secrets
 import stat
+import sys
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -26,9 +27,17 @@ class Download:
     deadline: float = field(default_factory=lambda: monotonic() + DOWNLOAD_TIMEOUT)
     cancelled: Event = field(default_factory=Event)
 
+    pending: str | None = None
+
+    def timeout_message(self):
+        message = "다운로드 시간이 초과되었습니다."
+        if self.pending:
+            message += f" 정리가 지연될 수 있습니다. 다운로드 폴더에서 {self.pending}을 확인하세요."
+        return message
+
     def check(self):
         if self.cancelled.is_set() or monotonic() >= self.deadline:
-            raise MailError("다운로드 시간이 초과되었습니다.", code="download_timeout")
+            raise MailError(self.timeout_message(), code="download_timeout")
 
 
 def _chunks(client, uid, part: Part, job: Download):
@@ -127,6 +136,8 @@ def _directory(path: Path):
             import win32con
             import win32file
 
+            # pywin32 312 omits FILE_FLAG_OPEN_REPARSE_POINT from win32con.
+            open_reparse_point = 0x00200000
             if not re.fullmatch("[a-zA-Z]:", path.drive):
                 raise OSError
             current = Path(path.anchor)
@@ -143,7 +154,7 @@ def _directory(path: Path):
                         win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE,
                         None,
                         win32con.OPEN_EXISTING,
-                        win32con.FILE_FLAG_BACKUP_SEMANTICS | win32con.FILE_FLAG_OPEN_REPARSE_POINT,
+                        win32con.FILE_FLAG_BACKUP_SEMANTICS | open_reparse_point,
                         None,
                     )
                 except Exception:
@@ -177,6 +188,8 @@ def _publish(directory, fd, name, job, data):
     handle = os.open(
         source, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600, dir_fd=fd
     )
+    job.pending = temp
+    published = None
     identity = None
     moved = False
     try:
@@ -188,9 +201,9 @@ def _publish(directory, fd, name, job, data):
         for number in range(1000):
             suffix = Path(name).suffix
             candidate = name if not number else f"{name.removesuffix(suffix)} ({number}){suffix}"
-            job.check()
             if not os.path.samestat(identity, os.stat(source, dir_fd=fd, follow_symlinks=False)):
                 raise OSError
+            job.check()
             try:
                 if fd is None:
                     # Windows rename never replaces a destination.
@@ -198,6 +211,7 @@ def _publish(directory, fd, name, job, data):
                     moved = True
                 else:
                     os.link(source, candidate, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                published = candidate
                 return directory / candidate
             except FileExistsError:
                 continue
@@ -211,10 +225,15 @@ def _publish(directory, fd, name, job, data):
                     raise OSError
                 os.unlink(source, dir_fd=fd)
             except OSError:
-                raise MailError(
-                    f"임시 파일 {temp} 정리에 실패했습니다. 다운로드 폴더를 확인하세요.",
-                    code="cleanup_failed",
-                ) from None
+                # A cancelled MCP request no longer has a response channel.
+                # Only the random temporary name is safe to put on stderr.
+                if job.cancelled.is_set():
+                    print(f"[cleanup_failed] Check download folder for {temp}", file=sys.stderr)
+                message = f"임시 파일 {temp} 정리에 실패했습니다. 다운로드 폴더를 확인하세요."
+                if published:
+                    message += f" 완료 파일 {published}도 생성되었습니다."
+                raise MailError(message, code="cleanup_failed") from None
+        job.pending = None
 
 
 def save_attachment(part: Part, job: Download, folder: str, data: BytesIO):
