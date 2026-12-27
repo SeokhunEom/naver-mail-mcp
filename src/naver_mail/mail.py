@@ -29,7 +29,7 @@ from .contracts import (
 from .credentials import Credentials, load_credentials
 from .errors import MailError
 from .folders import folder_scope
-from .pagination import PER_FOLDER, TOTAL, Candidate, CursorStore, Results, mismatch, resolve_scope
+from .pagination import PER_FOLDER, Candidate, CursorStore, Results, mismatch, resolve_scope
 from .settings import Exclusions
 
 SEARCH_TIMEOUT = 60
@@ -240,9 +240,13 @@ def _received_at(data: dict) -> str | None:
 HEADER_FETCH = f"BODY.PEEK[{HEADER_SECTION}]<0.{MAX_HEADER_BYTES}>"
 
 
+def _fingerprint(data):
+    return hashlib.sha256(_body_bytes(data, b"BODY[HEADER.FIELDS")).digest()
+
+
 def _collect(client, name, validity, criteria, charset, results, deadline):
     matches = sorted(client.search(criteria, charset=charset), reverse=True)
-    uids = matches[: min(PER_FOLDER, TOTAL - len(results.candidates))]
+    uids = matches[: min(PER_FOLDER, results.remaining)]
     if len(uids) < len(matches):
         results.limited.append(name)
     # A zero UIDVALIDITY cannot protect against reuse between pages.
@@ -252,6 +256,7 @@ def _collect(client, name, validity, criteria, charset, results, deadline):
         if monotonic() >= deadline:
             raise TimeoutError
         batch = uids[start : start + 100]
+        results.remaining -= len(batch)
         fetched = client.fetch(batch, fields)
         for uid in batch:
             data = fetched.get(uid)
@@ -260,7 +265,7 @@ def _collect(client, name, validity, criteria, charset, results, deadline):
                 continue
             fingerprint = None
             if not validity:
-                fingerprint = hashlib.sha256(_body_bytes(data, b"BODY[HEADER.FIELDS")).digest()
+                fingerprint = _fingerprint(data)
             items.append(
                 Candidate(data[b"INTERNALDATE"].timestamp(), name, uid, validity, fingerprint)
             )
@@ -388,6 +393,8 @@ class MailService:
         cursor: str | None = None,
         recipient: str = "",
         read_status: ReadStatus | None = None,
+        *,
+        deadline: float | None = None,
     ) -> dict:
         integer(limit, "limit", 1, MAX_PAGE)
         if folder is not None:
@@ -422,6 +429,8 @@ class MailService:
         elif unread_only or read_status == "unread":
             criteria.append("UNSEEN")
         started = monotonic()
+        if deadline is None:
+            deadline = started + SEARCH_TIMEOUT
         credentials = self._get_credentials()
         binding = hashlib.sha256(
             repr((credentials.username, folder, criteria, limit)).encode()
@@ -436,20 +445,25 @@ class MailService:
             scope = resolve_scope(client, folder, exclusions)
             if results is None:
                 results = Results(scope, binding, started + 300)
-                self._scan(client, criteria, charset, results, started + SEARCH_TIMEOUT - 15)
+                self._scan(client, criteria, charset, results, deadline - 15)
             elif results.scope != scope:
                 raise mismatch()
             page = results.candidates[results.offset : results.offset + limit]
-            messages = self._headers(client, account, results, page, started + SEARCH_TIMEOUT)
-            next_cursor = self._cursors.advance(cursor, results, limit)
-            return results.page(folder, limit, messages, next_cursor)
+            messages = self._headers(client, account, results, page, deadline)
+        # Commit progress only after logout, while the caller is still waiting.
+        if monotonic() >= deadline:
+            raise MailError(
+                "검색 시간이 초과되었습니다. 범위를 좁혀 다시 검색하세요.", code="search_timeout"
+            )
+        next_cursor = self._cursors.advance(cursor, results, limit)
+        return results.page(folder, limit, messages, next_cursor)
 
     def _scan(self, client, criteria, charset, results, deadline):
         for name in results.scope.included:
             if monotonic() >= deadline:
                 results.failed[name] = "timeout"
                 continue
-            if len(results.candidates) == TOTAL:
+            if not results.remaining:
                 results.limited.append(name)
                 continue
             try:
@@ -485,10 +499,8 @@ class MailService:
                     if not data:
                         results.missing += 1
                         continue
-                    if (
-                        item.fingerprint
-                        and item.fingerprint
-                        != hashlib.sha256(_body_bytes(data, b"BODY[HEADER.FIELDS")).digest()
+                    if data[b"INTERNALDATE"].timestamp() != item.received or (
+                        item.fingerprint and item.fingerprint != _fingerprint(data)
                     ):
                         results.failed[name] = "stale_reference"
                         continue

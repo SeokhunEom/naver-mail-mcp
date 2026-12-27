@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
+from time import monotonic
 from typing import Any
 
 from mcp.server import Server
@@ -104,13 +105,13 @@ def failure(code: str, message: str) -> CallToolResult:
 _search_lock = Lock()
 
 
-def _search(arguments):
+def _search(arguments, deadline):
     # Cancellation cannot interrupt a blocking IMAP call. Never overlap workers or
     # let two requests consume the same cursor while a timed out call winds down.
     if not _search_lock.acquire(blocking=False):
         raise MailError("검색이 진행 중입니다. 잠시 후 다시 검색하세요.", code="search_busy")
     try:
-        return service.search(**arguments)
+        return service.search(**arguments, deadline=deadline)
     finally:
         _search_lock.release()
 
@@ -128,14 +129,15 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> CallToolResult | di
     try:
         if isinstance(params, Search):
             try:
+                deadline = monotonic() + SEARCH_TIMEOUT
                 async with asyncio.timeout(SEARCH_TIMEOUT):
-                    result = await asyncio.to_thread(_search, params.model_dump())
+                    result = await asyncio.to_thread(_search, params.model_dump(), deadline)
             except TimeoutError:
                 return failure(
                     "search_timeout", "검색 시간이 초과되었습니다. 범위를 좁혀 다시 검색하세요."
                 )
         else:
-            result = op.method(service, **params.model_dump())
+            result = await asyncio.to_thread(op.method, service, **params.model_dump())
         if op.output:
             return op.output.model_validate(result).model_dump(by_alias=True)
         return result
