@@ -294,6 +294,9 @@ def test_download_limits_and_decoding(tmp_path):
                 ("BINARY", b"x" * 1048577, "NIL", "attachment_too_large"),
                 ("BINARY", b"x" * 1048577, 1, "attachment_too_large"),
                 ("BINARY", b"x", 2, "download_incomplete"),
+                ("BASE64", b"QUJDRA==", 6, "download_incomplete"),
+                ("BASE64", b"QQ==\r\n", 8, "download_incomplete"),
+                ("BINARY", b"ab\r\n", 2, "download_incomplete"),
                 ("BASE64", b"AA==!!", None, "decode_failed"),
                 ("QUOTED-PRINTABLE", b"=ZZ", None, "decode_failed"),
                 ("UNKNOWN", b"x", None, "decode_failed"),
@@ -301,6 +304,10 @@ def test_download_limits_and_decoding(tmp_path):
                 result = await download(session, args, state, data, encoding=encoding, size=size)
                 assert result.isError and result.structuredContent["code"] == code, result
                 assert not list(folder.glob("*"))
+            # Naver can omit the final CRLF from the BODYSTRUCTURE octet count.
+            result = await download(session, args, state, b"QQ==\r\n", encoding="BASE64", size=4)
+            assert not result.isError, result
+            assert Path(result.structuredContent["path"]).read_bytes() == b"A"
             data = b"A" * 1048576
             result = await download(session, args, state, data)
             assert not result.isError, result
