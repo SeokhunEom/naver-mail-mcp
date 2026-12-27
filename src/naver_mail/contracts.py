@@ -10,6 +10,7 @@ MAX_PAGE = 100
 DEFAULT_CHARS = 20000
 MAX_CHARS = 40000
 MAX_RAW_BYTES = 1024 * 1024
+ReadStatus = Literal["read", "unread"]
 Text = Annotated[str, Field(max_length=500, pattern=r"^[^\x00-\x1f\x7f]*$")]
 Day = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 UID = Annotated[int, Field(ge=1, le=2**32 - 1)]
@@ -28,6 +29,7 @@ class Search(Arguments):
     since: Day | None = None
     before: Day | None = None
     unread_only: bool = False
+    read_status: ReadStatus | None = None
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
     before_uid: UID | None = None
 

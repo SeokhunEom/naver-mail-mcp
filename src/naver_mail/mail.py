@@ -11,8 +11,9 @@ from datetime import date, datetime
 from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
+from typing import NamedTuple
 
-from imapclient import IMAPClient
+import imapclient
 from imapclient.exceptions import LoginError
 
 from .contracts import (
@@ -22,12 +23,29 @@ from .contracts import (
     MAX_PAGE,
     MAX_RAW_BYTES,
     MAX_REFERENCE,
+    ReadStatus,
 )
 from .credentials import Credentials, load_credentials
 from .errors import MailError
 
 MAX_HEADER_BYTES = 32 * 1024
 HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
+
+
+class IMAPClient(imapclient.IMAPClient):
+    """Complete IMAPClient 3.0.1 quoting for our flat SEARCH criteria."""
+
+    def _raw_command(self, command, args, uid=True):
+        if command == b"SEARCH":
+            # The SDK already escapes quotes/backslashes and sends UTF-8 as literals.
+            # Other atom specials in single words would be sent as IMAP syntax.
+            args = [
+                b'"' + item + b'"'
+                if item.isascii() and not item.startswith(b'"') and re.search(rb"[(){%*]", item)
+                else item
+                for item in args
+            ]
+        return super()._raw_command(command, args, uid=uid)
 
 
 def clean(value: str, limit: int = 4000) -> str:
@@ -37,15 +55,17 @@ def clean(value: str, limit: int = 4000) -> str:
 
 def validate_text(value: str, name: str, limit: int = 500, empty: bool = True) -> str:
     if not isinstance(value, str) or len(value) > limit or (not empty and not value):
-        raise MailError(f"[invalid_input] {name}: 올바른 길이의 문자열을 입력해 주세요.")
+        raise MailError(f"{name}: 올바른 길이의 문자열을 입력해 주세요.", code="invalid_input")
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise MailError(f"[invalid_input] {name}: 제어 문자는 사용할 수 없습니다.")
+        raise MailError(f"{name}: 제어 문자는 사용할 수 없습니다.", code="invalid_input")
     return value
 
 
 def integer(value: int, name: str, minimum: int, maximum: int) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
-        raise MailError(f"[invalid_input] {name}: {minimum}~{maximum} 범위의 정수를 입력해 주세요.")
+        raise MailError(
+            f"{name}: {minimum}~{maximum} 범위의 정수를 입력해 주세요.", code="invalid_input"
+        )
     return value
 
 
@@ -57,7 +77,9 @@ def calendar_date(value: str | None) -> date | None:
             raise ValueError
         return date.fromisoformat(value)
     except (ValueError, TypeError):
-        raise MailError("[invalid_input] 날짜는 YYYY-MM-DD 형식의 실제 날짜여야 합니다.") from None
+        raise MailError(
+            "날짜는 YYYY-MM-DD 형식의 실제 날짜여야 합니다.", code="invalid_input"
+        ) from None
 
 
 class _HTMLText(HTMLParser):
@@ -114,7 +136,7 @@ def parse_mail(raw: bytes, max_chars: int = DEFAULT_CHARS) -> dict:
     if body is not None:
         payload = body.get_payload(decode=True) or b""
         if not isinstance(payload, bytes):
-            raise MailError("[decode_failed] 본문 형식을 해석할 수 없습니다.")
+            raise MailError("본문 형식을 해석할 수 없습니다.", code="decode_failed")
         charset = body.get_content_charset() or "utf-8"
         try:
             text = payload.decode(charset)
@@ -159,7 +181,15 @@ def _reference(account: str, folder: str, validity: int, uid: int, identity: str
     )
 
 
-def _decode_reference(reference: str) -> tuple[str, str, int, int, str]:
+class MessageReference(NamedTuple):
+    account_hash: str
+    folder: str
+    validity: int
+    uid: int
+    identity: str
+
+
+def _decode_reference(reference: str) -> MessageReference:
     try:
         validate_text(reference, "message_ref", MAX_REFERENCE, empty=False)
         data = json.loads(
@@ -182,10 +212,11 @@ def _decode_reference(reference: str) -> tuple[str, str, int, int, str]:
         integer(uid, "UID", 1, 2**32 - 1)
         if not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity):
             raise ValueError
-        return account_hash, folder, validity, uid, identity
+        return MessageReference(account_hash, folder, validity, uid, identity)
     except (ValueError, TypeError, MailError, RecursionError):
         raise MailError(
-            "[invalid_reference] 현재 계정의 검색 결과에서 받은 message_ref를 그대로 사용해 주세요."
+            "현재 계정의 검색 결과에서 받은 message_ref를 그대로 사용해 주세요.",
+            code="invalid_reference",
         ) from None
 
 
@@ -258,10 +289,11 @@ class MailService:
                 "선택한 출처의 앱 비밀번호를 확인해 주세요."
             ) from None
         except ssl.SSLError:
-            raise MailError("[tls_failed] TLS 인증서와 네트워크를 확인해 주세요.") from None
+            raise MailError("TLS 인증서와 네트워크를 확인해 주세요.", code="tls_failed") from None
         except (OSError, TimeoutError):
             raise MailError(
-                "[connect_failed] 네이버 IMAP 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요."
+                "네이버 IMAP 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.",
+                code="connect_failed",
             ) from None
         except Exception:
             # Provider errors can contain usernames, queries or message data. Never echo them.
@@ -280,7 +312,9 @@ class MailService:
         validate_text(folder, "folder", 500, empty=False)
         selected = client.select_folder(folder, readonly=True)  # IMAP EXAMINE
         if b"READ-WRITE" in selected:
-            raise MailError("[readonly_failed] 읽기 전용 메일함 접근이 확인되지 않아 중단했습니다.")
+            raise MailError(
+                "읽기 전용 메일함 접근이 확인되지 않아 중단했습니다.", code="readonly_failed"
+            )
         return selected
 
     def check_connection(self) -> dict:
@@ -288,7 +322,7 @@ class MailService:
             try:
                 selected = self.select(client, "INBOX")
             except Exception:
-                raise MailError("[readonly_failed] 받은메일함 읽기 전용 접근 실패") from None
+                raise MailError("받은메일함 읽기 전용 접근 실패", code="readonly_failed") from None
             return {"connected": True, "read_only": True, "inbox_count": selected.get(b"EXISTS")}
 
     def list_folders(self) -> dict:
@@ -312,34 +346,39 @@ class MailService:
         limit: int = DEFAULT_PAGE,
         before_uid: int | None = None,
         recipient: str = "",
+        read_status: ReadStatus | None = None,
     ) -> dict:
         integer(limit, "limit", 1, MAX_PAGE)
         validate_text(folder, "folder", empty=False)
-        for key, value in (
-            ("query", query),
-            ("sender", sender),
-            ("recipient", recipient),
-            ("subject", subject),
-        ):
-            validate_text(value, key)
-        start, end = calendar_date(since), calendar_date(before)
-        if start and end and start >= end:
-            raise MailError("[invalid_input] since는 before보다 이전 날짜여야 합니다.")
+        fields = (
+            ("query", "TEXT", query),
+            ("sender", "FROM", sender),
+            ("recipient", "TO", recipient),
+            ("subject", "SUBJECT", subject),
+        )
         criteria: list = ["NOT", "DELETED"]
-        for key, value in (
-            ("TEXT", query),
-            ("FROM", sender),
-            ("TO", recipient),
-            ("SUBJECT", subject),
-        ):
+        charset = "US-ASCII"
+        for name, key, value in fields:
+            validate_text(value, name)
             if value:
                 criteria += [key, value]
+                if not value.isascii():
+                    charset = "UTF-8"
+        start, end = calendar_date(since), calendar_date(before)
+        if start and end and start >= end:
+            raise MailError("since는 before보다 이전 날짜여야 합니다.", code="invalid_input")
         if start:
             criteria += ["SINCE", start]
         if end:
             criteria += ["BEFORE", end]
-        if unread_only:
-            criteria += ["UNSEEN"]
+        if type(unread_only) is not bool or read_status not in (None, "read", "unread"):
+            raise MailError("읽음 조건을 확인하세요.", code="invalid_input")
+        if read_status == "read":
+            if unread_only:
+                raise MailError("읽음과 미읽음을 동시에 지정할 수 없습니다.", code="invalid_input")
+            criteria.append("SEEN")
+        elif unread_only or read_status == "unread":
+            criteria.append("UNSEEN")
         if before_uid is not None:
             integer(before_uid, "before_uid", 1, 2**32 - 1)
             if before_uid == 1:
@@ -348,12 +387,6 @@ class MailService:
         with self.session() as (client, account):
             selected = self.select(client, folder)
             validity = int(selected[b"UIDVALIDITY"])
-            # Structured arguments let IMAPClient quote values and send UTF-8 literals safely.
-            charset = (
-                "UTF-8"
-                if any(not v.isascii() for v in (query, sender, recipient, subject))
-                else "US-ASCII"
-            )
             uids = sorted(client.search(criteria, charset=charset), reverse=True)
             page = uids[:limit]
             messages = []
@@ -384,7 +417,9 @@ class MailService:
                         **{key: parsed[key] for key in ("subject", "from", "to", "date_header")},
                         "received_at": _received_at(data),
                         "has_attachments": None,
-                        "unread": b"\\Seen" not in flags if flags is not None else None,
+                        "unread": not any(flag.lower() == b"\\seen" for flag in flags)
+                        if flags is not None
+                        else None,
                         "headers_may_be_truncated": parsed["headers_may_be_truncated"]
                         or len(raw) >= MAX_HEADER_BYTES,
                     }
@@ -393,24 +428,26 @@ class MailService:
 
     def read(self, message_ref: str, max_chars: int = DEFAULT_CHARS) -> dict:
         integer(max_chars, "max_chars", 1000, MAX_CHARS)
-        account_hash, folder, validity, uid, identity = _decode_reference(message_ref)
+        ref = _decode_reference(message_ref)
+        folder, uid = ref.folder, ref.uid
         credentials = self._get_credentials()
-        if account_hash != hashlib.sha256(credentials.username.encode()).hexdigest()[:24]:
-            raise MailError("[account_mismatch] 현재 계정에서 다시 검색해 주세요.")
+        if ref.account_hash != hashlib.sha256(credentials.username.encode()).hexdigest()[:24]:
+            raise MailError("현재 계정에서 다시 검색해 주세요.", code="account_mismatch")
         # Retain one credential snapshot so account changes cannot cross message references.
         service = MailService(credentials, self._client_factory)
         with service.session() as (client, _):
             selected = self.select(client, folder)
-            if selected.get(b"UIDVALIDITY") != validity:
+            if selected.get(b"UIDVALIDITY") != ref.validity:
                 raise MailError(
-                    "[stale_reference] 메일함 식별 정보가 변경되었습니다. 다시 검색하세요."
+                    "메일함 식별 정보가 변경되었습니다. 다시 검색하세요.", code="stale_reference"
                 )
             fetched = client.fetch(
                 [uid], [f"BODY.PEEK[]<0.{MAX_RAW_BYTES}>", "RFC822.SIZE", "INTERNALDATE"]
             )
             if uid not in fetched:
                 raise MailError(
-                    "[message_missing] 메일이 이동되었거나 삭제되었습니다. 다시 검색해 주세요."
+                    "메일이 이동되었거나 삭제되었습니다. 다시 검색해 주세요.",
+                    code="message_missing",
                 )
             raw = _body_bytes(fetched[uid], b"BODY[]")[:MAX_RAW_BYTES]
             raw_size = fetched[uid].get(b"RFC822.SIZE")
@@ -418,8 +455,10 @@ class MailService:
                 raw_size > len(raw) if isinstance(raw_size, int) else len(raw) >= MAX_RAW_BYTES
             )
             parsed = parse_mail(raw, max_chars)
-            if _mail_identity(parsed) != identity:
-                raise MailError("[stale_reference] 메일 식별 정보가 다릅니다. 다시 검색하세요.")
+            if _mail_identity(parsed) != ref.identity:
+                raise MailError(
+                    "메일 식별 정보가 다릅니다. 다시 검색하세요.", code="stale_reference"
+                )
             return {
                 "message_ref": message_ref,
                 "folder": folder,

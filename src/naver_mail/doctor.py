@@ -104,8 +104,7 @@ def failure(stage: str, exc: Exception) -> Step:
         code, message = "read_only_failed", "네이버 메일에서 받은메일함 접근을 확인하세요."
     elif isinstance(exc, MailError):
         # Only local settings and credential adapters emit sanitized MailError.
-        tag, _, message = str(exc).partition("] ")
-        code = tag.removeprefix("[")
+        code, message = exc.code, exc.message
 
     return Step(stage, "failed", message, code)
 

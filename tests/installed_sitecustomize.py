@@ -15,7 +15,7 @@ import imapclient
 from fixture_imap import FakeIMAP
 from imapclient.exceptions import LoginError
 
-from naver_mail import credentials, settings
+from naver_mail import credentials, mail, settings
 
 root = Path(__file__).parent
 entry_file = root / "entry"
@@ -155,6 +155,6 @@ else:
     credentials._credential_store = MemoryKeychain
 
 
-imapclient.IMAPClient = InstalledIMAP().factory
+mail.IMAPClient = imapclient.IMAPClient = InstalledIMAP().factory
 socket.create_connection = forbid_network
 (root / "ready").touch(exist_ok=False)
