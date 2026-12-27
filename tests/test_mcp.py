@@ -308,6 +308,15 @@ def test_download_limits_and_decoding(tmp_path):
             result = await download(session, args, state, b"QQ==\r\n", encoding="BASE64", size=4)
             assert not result.isError, result
             assert Path(result.structuredContent["path"]).read_bytes() == b"A"
+            # The last fetch can be empty or contain just the LF.
+            groups = 1048576 // 4 - 1
+            for padding in (0, 1):
+                wire = b"QUJD" * groups + b" " * (2 + padding) + b"\r\n"
+                result = await download(
+                    session, args, state, wire, encoding="BASE64", size=len(wire) - 2
+                )
+                assert not result.isError, result
+                assert Path(result.structuredContent["path"]).read_bytes() == b"ABC" * groups
             data = b"A" * 1048576
             result = await download(session, args, state, data)
             assert not result.isError, result
