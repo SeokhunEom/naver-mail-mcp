@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from dataclasses import dataclass
 from email.errors import CharsetError, UndecodableBytesDefect
 from email.message import EmailMessage
 from email.utils import quote
@@ -125,13 +126,31 @@ def invalid_selection() -> MailError:
     )
 
 
-def list_parts(structure, message_ref: str, selection: str | None) -> list[dict]:
+@dataclass(frozen=True)
+class Part:
+    metadata: dict
+    section: str
+    encoding: bytes
+    wire_size: int | None
+
+
+def list_parts(structure, message_ref: str, selection: str | None) -> list[Part]:
     files = []
     try:
         for section, node, metadata in _parts(structure):
             digest = hashlib.sha256(repr((message_ref, section, tuple(node))).encode()).hexdigest()
             if selection is None or selection == digest:
-                files.append({"attachment_ref": digest, **metadata})
+                multipart = isinstance(node[0], list)
+                encoding = b"binary" if multipart else node[5]
+                size = None if multipart else node[6]
+                files.append(
+                    Part(
+                        {"attachment_ref": digest, **metadata},
+                        ".".join(map(str, section)),
+                        encoding.lower() if isinstance(encoding, bytes) else b"",
+                        size if type(size) is int and size >= 0 else None,
+                    )
+                )
     except (ValueError, TypeError, AttributeError, RecursionError):
         raise MailError("첨부파일 구조를 확인할 수 없습니다.", code="invalid_structure") from None
     if selection is not None and not files:

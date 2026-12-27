@@ -101,6 +101,9 @@ def main() -> None:
     server.add_argument("--env", action="store_true", help=env_help)
     config = commands.add_parser("config", help=config_help)
     actions = config.add_subparsers(dest="action")
+    downloads = actions.add_parser("downloads", allow_abbrev=False)
+    downloads.add_argument("--folder")
+    downloads.add_argument("--max-mib", type=int)
     folders = actions.add_parser("folders", allow_abbrev=False)
     folders.add_argument("--junk")
     folders.add_argument("--trash")
@@ -130,7 +133,13 @@ def main() -> None:
     elif args.command in ("setup", "config"):
         try:
             if args.command == "config":
-                if args.action == "folders":
+                if args.action == "downloads":
+                    data = profile.download_settings(args.folder, args.max_mib)
+                    try:
+                        print(json.dumps(data, ensure_ascii=False))
+                    except UnicodeEncodeError:
+                        print(json.dumps(data))
+                elif args.action == "folders":
                     from .setup import configure_folders
 
                     scope = configure_folders(args.junk, args.trash, args.reset, args.env)

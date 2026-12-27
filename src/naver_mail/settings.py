@@ -176,3 +176,58 @@ def save_exclusions(username: str, value: Exclusions | None) -> None:
     _write_config(
         path, {"version": 1, "account": _account_id(username), "exclusions": asdict(value)}
     )
+
+
+MAX_MIB = 25
+
+
+def _downloads_folder() -> Path:
+    home = Path.home()
+    folder = home / "Downloads"
+    try:
+        if platform == "win32":
+            import winreg
+
+            key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as shell:
+                value, _ = winreg.QueryValueEx(shell, "{374DE290-123F-4565-9164-39C4925E467B}")
+                folder = Path(os.path.expandvars(value))
+        elif platform == "linux":
+            dirs = settings_path().parents[1] / "user-dirs.dirs"
+            if dirs.exists():
+                match = re.search(r'^XDG_DOWNLOAD_DIR="([^"]+)"$', dirs.read_text("utf-8"), re.M)
+                if not match:
+                    raise ValueError
+                folder = Path(match[1].replace("$HOME/", str(home) + "/"))
+        if folder.is_absolute() and folder != home and folder.is_dir():
+            return folder / "Naver Mail"
+    except (OSError, ValueError, TypeError):
+        pass
+    raise MailError("[download_config] naver-mail config downloads --folder 절대경로로 지정하세요.")
+
+
+def download_settings(folder: str | None = None, max_mib: int | None = None) -> dict:
+    path = settings_path().with_name("downloads.json")
+    data = _read_config(path)
+    if data is None:
+        data = {
+            "folder": folder if folder is not None else str(_downloads_folder()),
+            "max_mib": MAX_MIB,
+        }
+    if folder is not None:
+        data["folder"] = folder
+    if max_mib is not None:
+        data["max_mib"] = max_mib
+    if (
+        set(data) != {"folder", "max_mib"}
+        or type(data["max_mib"]) is not int
+        or not 1 <= data["max_mib"] <= MAX_MIB
+        or not isinstance(data["folder"], str)
+        or not Path(data["folder"]).is_absolute()
+        or ".." in Path(data["folder"]).parts
+        or re.search(r"[\x00-\x1f\ud800-\udfff]", data["folder"])
+    ):
+        raise MailError("[download_config] 다운로드 폴더 절대경로와 1~25 MiB 설정을 확인하세요.")
+    if folder is not None or max_mib is not None:
+        _write_config(path, data)
+    return data

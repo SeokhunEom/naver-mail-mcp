@@ -535,3 +535,19 @@ def test_env_folder_confirmation(installed_cli, tmp_path, caplog, hooks):
     run_server_check(
         (executable, workspace, env), tmp_path, caplog, compare, hooks=hooks, args=["--env"]
     )
+
+
+def test_download_settings(installed_cli, tmp_path):
+    executable, cwd, env = installed_cli
+    home = str(tmp_path.resolve())
+    env = dict(env, HOME=home, USERPROFILE=home, APPDATA=home, XDG_CONFIG_HOME=home)
+
+    def config(*args):
+        return run(executable, "config", "downloads", *args, cwd=cwd, env=env)
+
+    folder = tmp_path.resolve() / "받은 파일"
+    saved = config("--folder", str(folder), "--max-mib", "1")
+    assert saved.returncode == 0, saved.stderr
+    for args in [("--folder", "../bad"), ("--max-mib", "26"), ("--max-mib", "0")]:
+        assert config(*args).returncode != 0
+    assert json.loads(config().stdout) == {"folder": str(folder), "max_mib": 1}

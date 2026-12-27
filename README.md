@@ -298,6 +298,7 @@ naver-mail config print --client generic
 | `naver_list_folders` | 조회 가능한 메일함 목록 |
 | `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 수신자, 날짜, 읽음 상태 조건 검색 |
 | `naver_read_mail` | 검색에서 받은 `message_ref`로 본문 읽기 |
+| `naver_download_attachment` | 선택한 메일 내 첨부파일 하나를 지정 폴더에 새 로컬 파일로 저장 |
 | `naver_list_attachments` | 본문 길이와 관계없이 메일 내 첨부파일 목록 조회 및 개별 항목 확인 |
 
 ### 검색할 메일함과 기본 제외 범위 확인
@@ -394,6 +395,38 @@ naver-mail config folders --reset
 목록 조회는 파일을 다운로드하거나 내용을 분석하지 않습니다. 외부 첨부 링크는 목록에
 포함하지 않으며 접속하지 않습니다. [크기와 MIME 처리 기준](docs/attachment-listing.md)
 
+### 지정 폴더에 첨부파일 다운로드
+
+> 방금 목록에서 보여 준 두 번째 견적서 PDF 하나만 다운로드해 줘.
+> 열지 말고 저장 경로와 크기를 알려 줘.
+
+`naver_download_attachment`에 목록에서 확인한 두 참조를 함께 전달합니다.
+메일 서버에서는 읽기 전용으로 동작하며 **컴퓨터에는 새 파일이 생깁니다**.
+AI 호출에서 경로나 이름을 지정할 수 없습니다. 폴더 설정은 로컬 터미널에서 관리합니다.
+
+```sh
+naver-mail config downloads
+naver-mail config downloads --folder "/Users/me/Downloads/견적서" --max-mib 10
+```
+
+- 기본값은 사용자 다운로드 폴더 아래 `Naver Mail`입니다. 위치를 찾지 못하면
+  `--folder`로 본인의 절대경로를 지정하세요. Windows 예시는
+  `naver-mail config downloads --folder "C:\Users\me\Downloads\견적서"`입니다.
+  마지막 폴더는 저장할 때 만듭니다. 상위 폴더는 미리 준비하고 링크나 junction이 없는
+  개인 로컬 폴더를 사용하세요. 이 설정은 환경변수 방식에서도 동일합니다.
+- 파일당 기본·최대 25 MiB이며 `--max-mib`로 1~25 사이 정수를 지정합니다.
+  인코딩된 MIME 부분은 36 MiB 미만, 전체 요청은 120초까지 허용합니다.
+  크기 초과, 전송 중단, 손상된 인코딩은 오류로 반환합니다.
+- 결과의 `path`는 완료된 파일의 절대경로입니다. 원래 이름(`original_name`),
+  저장 이름(`saved_name`), 실제 바이트 수(`size_bytes`), 유형(`content_type`)을
+  함께 확인하세요. 이름이 없거나 안전하지 않으면 `attachment.bin`을 쓰며
+  중복은 `견적서 (1).pdf`처럼 구분합니다.
+- 저장 실패 시 폴더 권한과 디스크 여유를 확인하세요. `cleanup_failed`이면 안내된
+  임시 파일과 완료 파일 유무를 직접 확인하세요. 취소나 시간 초과 후 진행 중인
+  입출력이 끝날 때까지 정리가 지연될 수 있습니다.
+- 파일을 자동으로 열거나 실행·압축 해제·분석하지 않습니다. 파일명과 유형은
+  발신자가 지정한 정보입니다. 저장 경로가 보여도 AI 앱의 파일 접근 권한은 별개입니다.
+
 ### 다음 페이지와 부분 결과
 
 첫 호출이 `{"subject":"일정","limit":20}`이면 다음 호출은 같은 인수에
@@ -468,7 +501,7 @@ uv run --locked ty check src/naver_mail/cli.py src/naver_mail/server.py
 입력 검증, 비밀정보가 없는 오류, 읽기 전용 IMAP 호출과 MCP stdio 전체 경로를 확인합니다.
 `tests/test_installation.py`는 wheel·소스 배포본을 각각 새 가상환경에 설치하고,
 공백·한글이 있는 저장소 밖 경로에서 실제 `naver-mail` 실행 파일을 검증합니다.
-설치된 CLI의 다섯 도구 호출에는 IMAP과 OS 보안 저장소의 합성 대체를 사용하며,
+설치된 CLI의 조회 도구 호출에는 IMAP과 OS 보안 저장소의 합성 대체를 사용하며,
 테스트용 코드는 배포본이나 사용자 설정에 포함하지 않습니다.
 CLI·MCP 진입점에 정적 타입 검사를 적용합니다. 기존 메일 파서 전체의 타입 검사는
 아직 포함하지 않습니다.

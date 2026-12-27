@@ -304,3 +304,18 @@ def test_read_status_filters_seen_case_insensitively(connected):
     client.flags = (b"\\seen",)
     assert service.search(read_status="read")["messages"][0]["unread"] is False
     assert ("search", ["NOT", "DELETED", "SEEN"], "US-ASCII") in client.calls
+
+
+def test_partial_fetch_rejects_oversized_literal_before_read():
+    from naver_mail import mail
+
+    client = object.__new__(mail.IMAPClient)
+    client.use_uid = True
+    client._imap = SimpleNamespace(
+        _command=lambda *_: b"tag",
+        _command_complete=lambda *_: client._imap.read(1048577),
+        read=lambda _: pytest.fail("oversized literal reached socket read"),
+        shutdown=lambda: None,
+    )
+    with pytest.raises(MailError, match="attachment_too_large"):
+        client.fetch([11], ["BODY.PEEK[1.2]<0.1048576>"])
