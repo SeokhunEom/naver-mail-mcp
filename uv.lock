@@ -447,7 +447,7 @@ wheels = [
 
 [[package]]
 name = "naver-mail-mcp"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 source = { editable = "." }
 dependencies = [
     { name = "imapclient" },
