@@ -48,6 +48,17 @@ def forbid_network(*args, **kwargs):
 
 
 class InstalledIMAP(FakeIMAP):
+    def fetch(self, uids, fields):
+        if (root / "attachment").exists():
+            self.structure = (
+                b'(("TEXT" "PLAIN" NIL NIL NIL "7BIT" 32 1)'
+                b'("APPLICATION" "OCTET-STREAM" NIL NIL NIL "BASE64" 8 NIL '
+                b'("ATTACHMENT" ("FILENAME" "report.bin"))) "MIXED")'
+            )
+            if fields[0].startswith("BODY.PEEK[2]<0."):
+                return {uid: {b"BODY[2]<0>": b"SGVsbG8A"} for uid in uids}
+        return super().fetch(uids, fields)
+
     def list_folders(self):
         if (root / "ambiguous").exists():
             junk = "변경됨" if (root / "renamed").exists() else "스팸메일함"
