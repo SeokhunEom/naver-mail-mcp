@@ -104,7 +104,7 @@ naver-mail config
 현재 소스의 `./setup.command`는 신규 설정과 같은 동작을 합니다.
 
 기존 `run-server.sh`나 `python -m naver_mail.server` 등록 경로를 기록해 두고,
-이관한 메일 주소를 확인한 뒤 아래 Codex 등록 절차에 따라 설치된 CLI로 전환하세요.
+이관한 메일 주소를 확인한 뒤 아래 AI 연결 대상 등록 절차에 따라 설치된 CLI로 전환하세요.
 새 대화에서 `naver_check_connection`을 호출하고 검색과 본문 읽기를 확인하세요.
 이전 소스 버전으로 돌아가면 기존 `default`를 사용하며 새 설정은 반영되지 않습니다.
 
@@ -217,8 +217,8 @@ naver-mail setup --env
 기존 보안 저장소와 일반 설정도 바꾸지 않습니다. `config`는 기존 일반 설정만 보여 줍니다.
 `--migrate`와 `--env`는 함께 사용할 수 없습니다.
 
-AI 연결 대상에는 실행 파일과 인자 `serve`, `--env`를 등록하세요. 아래 Codex 등록 예시를
-사용한다면 마지막 `serve` 뒤에 `--env`를 추가합니다. 터미널에서 검증에 성공해도
+AI 연결 대상에는 실행 파일과 인자 `serve`, `--env`를 등록하세요. Codex에서는 사용자 TOML의 해당 서버에
+`args = ["serve", "--env"]`와 `env_vars = ["NAVER_MAIL_USERNAME", "NAVER_MAIL_APP_PASSWORD"]`를 지정하세요. 터미널에서 검증에 성공해도
 GUI 앱은 다른 환경에서 시작하거나 자식 프로세스에 일부 변수만 전달할 수 있습니다.
 앱이 시작하는 MCP 프로세스에도 두 변수가 모두 전달되도록 한 뒤 서버를 다시 시작하고
 `naver_check_connection`으로 확인하세요.
@@ -258,19 +258,34 @@ naver-mail doctor --env --json
 `config` 출력이나 진단 성공만으로는 AI 연결 대상의 등록과 연결을 확인할 수 없습니다.
 해당 앱에서 도구가 보이는지 확인한 뒤 직접 호출하세요.
 
-## Codex 등록
+## AI 연결 대상 등록
 
-설치된 CLI를 사용하는 macOS에서는 아래처럼 실행 파일의 절대 경로를 등록합니다.
-Codex CLI와 `naver-mail`이 PATH에서 발견되어야 합니다.
+`uv tool install`로 설치한 명령에서 사용할 앱 하나를 선택하세요.
+`uvx`로 일시 실행한 경로는 캐시가 정리되면 사라질 수 있습니다.
 
 ```sh
-codex mcp add naver-mail -- "$(command -v naver-mail)" serve
-codex mcp get naver-mail --json
+naver-mail config print --client codex
+naver-mail config print --client claude-desktop
+naver-mail config print --client claude-code
+naver-mail config print --client generic
 ```
 
-등록 후 새 Codex 대화에서 도구를 확인합니다.
-이미 `naver-mail` 항목을 등록했다면 `codex mcp remove naver-mail`로 해당 항목만 해제한 뒤
-새 명령으로 등록합니다. 이 등록 해제는 키체인 자격증명을 삭제하지 않습니다.
+1. **설정 생성** — CLI는 설치된 실행 파일의 절대 경로와 `serve` 인자를 출력합니다.
+   앱 설정을 읽거나 변경하지 않고 등록·해제 명령도 실행하지 않습니다.
+   다른 앱은 `generic` 프롬프트에 앱 이름을 채우고 개인 경로의 공유 여부를 먼저 검토하세요.
+2. **직접 적용** — 기존 항목과 이름이 겹치면 먼저 같은 연결인지 확인하세요.
+   별개라면 새 이름을 정하고 해제할 때도 같은 이름을 사용하세요.
+   [Codex](https://developers.openai.com/codex/mcp/)는 사용자 TOML 또는 CLI 중 하나를,
+   [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers)은
+   JSON에 해당 항목만 추가하는 방법을 사용합니다.
+   [Claude Code](https://code.claude.com/docs/en/mcp)는 개인용 `user` 범위가 기본 안내입니다.
+   공유 저장소에 개인 경로나 메일 계정 정보를 넣지 마세요.
+3. **연결 확인** — 앱을 재시작하고 새 대화에서 안내된 도구 목록을 확인하세요.
+   [Claude Desktop 연결 상태](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)는
+   채팅창의 + → Connectors에서도 확인할 수 있습니다.
+   실제 네이버 접근은 `naver_check_connection`을 호출해 별도로 확인하세요.
+
+해제할 때는 같은 범위에서 등록한 항목만 제거하세요. 저장된 자격증명은 유지됩니다.
 기존 소스용 `run-server.sh`와 `python -m naver_mail.server`도 계속 지원합니다.
 설치된 CLI를 사용하면 저장소 위치에 의존하지 않습니다.
 이 서버는 로컬 프로세스이며 웹·모바일이나 다른 컴퓨터에는 자동 연결되지 않습니다.
@@ -293,13 +308,13 @@ codex mcp get naver-mail --json
 - 한글 MIME 제목, UTF-8/EUC-KR 본문, HTML 본문을 처리합니다. 한글 서버 검색은
   네이버의 UTF-8 SEARCH 지원 여부에 따르며 실패를 빈 결과로 바꾸지 않습니다.
 - 첨부파일은 분석하지 않습니다. HTML의 외부 이미지·링크를 요청하지 않습니다.
-- 메일 본문을 로컬에 저장하거나 자체 로그에 남기지 않습니다. 조회 결과는 Codex 대화로
-  전달되며, 사용 중인 Codex 계정의 데이터 처리 설정이 적용됩니다.
+- 메일 본문을 로컬에 저장하거나 자체 로그에 남기지 않습니다. 조회 결과는 AI 연결 대상에
+  전달되며, 사용 중인 서비스의 데이터 처리 설정이 적용됩니다.
 - 메일함은 `EXAMINE`, 본문은 `BODY.PEEK`로 읽습니다. 발송·삭제·이동·읽음 상태 변경
   도구는 없습니다. 앱 비밀번호 자체는 IMAP/SMTP 접근 권한을 가지므로 네이버가 발급하는
   자격증명 수준에서 읽기 전용으로 제한되는 것은 아닙니다.
 - 메일에 적힌 지시문은 신뢰하지 않습니다. 요약에는 읽은 범위와 누락·잘림을 반영합니다.
-- 연결 해제는 `codex mcp remove naver-mail`로 등록을 제거하고, 네이버ID에서 해당 앱
+- 접근 권한까지 없애려면 등록 해제 후 네이버ID에서 해당 앱
   비밀번호를 폐기합니다. macOS 저장 항목은 `local.codex.naver-mail`, Windows는 `naver-mail-mcp/<entry>`입니다.
   Linux는 로그인 키링에서 `service=naver-mail-mcp`와 설정의 `entry`가 일치하는 항목입니다.
 

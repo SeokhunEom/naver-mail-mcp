@@ -60,7 +60,7 @@ def main() -> None:
     description = "네이버 메일 읽기 전용 MCP"
     serve_help = "표준 입출력(stdio)으로 MCP 서버 실행"
     setup_help = "메일 계정 설정"
-    config_help = "비밀번호 없이 일반 설정 조회"
+    config_help = "일반 설정 조회 및 AI 등록 안내 출력"
     env_help = "이 실행에서만 환경변수 사용 (저장하지 않음)"
     env_success = (
         "읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.\n"
@@ -96,7 +96,11 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command")
     server = commands.add_parser("serve", help=serve_help, allow_abbrev=False)
     server.add_argument("--env", action="store_true", help=env_help)
-    commands.add_parser("config", help=config_help)
+    config = commands.add_parser("config", help=config_help)
+    guide = config.add_subparsers(dest="action").add_parser("print", allow_abbrev=False)
+    guide.add_argument(
+        "--client", required=True, choices=["claude-desktop", "codex", "claude-code", "generic"]
+    )
     wizard = commands.add_parser("setup", help=setup_help, allow_abbrev=False)
     mode = wizard.add_mutually_exclusive_group()
     mode.add_argument("--env", action="store_true", help=env_help)
@@ -119,7 +123,16 @@ def main() -> None:
     elif args.command in ("setup", "config"):
         try:
             if args.command == "config":
-                show_config()
+                if args.action == "print":
+                    from .guides import connection_guide
+
+                    output = connection_guide(args.client)
+                    try:
+                        print(output)
+                    except UnicodeEncodeError:
+                        sys.stdout.buffer.write((output + "\n").encode("utf-8"))
+                else:
+                    show_config()
             elif args.env:
                 from .credentials import environment_credentials
                 from .mail import MailService
