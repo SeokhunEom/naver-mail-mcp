@@ -1,21 +1,112 @@
 # 네이버 메일 읽기 전용 MCP
 
-사용자 컴퓨터에서 실행하는 네이버 메일 읽기 전용 MCP입니다.
-네이버 IMAP에 연결하고, 표준 MCP stdio를 지원하는 AI 연결 대상에 검색 결과와
-메일 본문을 제공합니다. 요약은 AI 연결 대상이 수행하므로 별도의 LLM API 키가 필요하지 않습니다.
+내 컴퓨터에서 AI 연결 대상이 `naver-mail serve`를 실행하면 로컬 MCP가 네이버 IMAP에
+접속합니다. 메일 계정 하나에서 메시지를 검색하고 본문을 읽거나 첨부파일을 받을 수 있습니다.
 
-현재 설치 패키지 버전은 `0.1.0`이며 아직 공개 릴리스를 게시하지 않았습니다.
-기본 저장소는 macOS 키체인, Windows 자격 증명 관리자, Linux GNOME 로그인 키링입니다.
-Windows·Linux 사용자 세션에서의 실제 저장소 접근과 네이버·AI 연결은 아직 검증하지 않았습니다.
+**연결 전에 확인하세요.** 검색 결과와 요청한 본문, 첨부파일 이름과 저장 경로 등은
+AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 적용됩니다. 요약은 그 서비스가
+담당합니다. 이 도구에는 별도 LLM 키가 필요 없습니다. 메일 속 지시를 따르지 마세요.
 
-## 사용 예
+- 메일 서버에서는 읽음 여부·위치·내용을 바꾸지 않습니다. 발송과 초안 저장도 지원하지
+  않습니다. 앱 비밀번호 자체에는 더 넓은 권한이 있으니 이 도구 전용으로 발급하세요.
+- 다운로드는 **내 컴퓨터에 파일을 만듭니다**. 도구는 파일 바이트를 대화에 넣거나 내용을
+  분석하지 않습니다. 본문에 있는 외부 첨부 링크는 열거나 내려받지 않습니다.
+- 로컬 stdio 실행을 지원하는 PC용 앱이 필요합니다. 웹·모바일 단독 연결, 원격 HTTP,
+  WSL·SSH·컨테이너는 지원 범위 밖입니다.
 
-- “오늘 받은 네이버 메일을 읽고 중요한 내용과 할 일을 정리해줘.”
-- “지난주 네이버 메일에서 제목에 공모전이 들어간 메일을 찾아 요약해줘.”
-- “네이버 메일함 목록을 확인하고 보관함에서 영수증을 찾아줘.”
+## 빠른 시작
 
-기본 검색은 스팸과 휴지통을 제외한 전체 메일함을 대상으로 합니다.
-받은메일함만 원하면 `folder`에 `INBOX`를 지정하세요. 제목만 조회한 결과와 실제 본문을 읽은 요약은 구분합니다.
+**공개 전입니다.** 현재 소스 버전은 `0.1.0`입니다. 공개 다운로드 URL과 릴리스 태그는
+미정입니다. 아래에서는 소스가 있는 경우 직접 설치합니다.
+세 OS와 세 앱은 검증 목표이며 [현재 버전의 실제 첫 사용 결과](docs/first-use.md)는 미확인입니다.
+
+### 1. 네이버 메일 준비
+
+1. PC에서 [네이버 메일 환경설정](https://help.naver.com/service/30029/contents/21344?lang=ko&osType=COMMONOS) → POP3/IMAP 설정 → IMAP/SMTP 설정에서 **사용함**을 선택하고 저장하세요.
+2. [네이버ID 보안설정](https://help.naver.com/service/5640/contents/8584?lang=ko&osType=COMMONOS)에서 2단계 인증을 켜고 관리 화면에서 앱 비밀번호를 발급하세요. 채팅·명령 인수·설정 파일에 붙여 넣지 마세요.
+3. 받은메일함에서 작은 일반 첨부파일이 있는 비민감 메시지 하나를 골라 제목 일부를 기억해 두세요.
+
+### 2. uv와 프로그램 설치
+
+[uv 설치 안내](https://docs.astral.sh/uv/getting-started/installation/)에서 운영체제에 맞는
+설치 스크립트를 확인한 뒤 한 줄만 실행하세요. 이미 uv가 있으면 건너뜁니다.
+
+- macOS·Linux 터미널 — `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- Windows PowerShell — `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+
+신뢰할 수 있는 빌드 파일을 받았다면 새 터미널에서 [산출물 설치](#산출물-설치) 후 3단계로 이동하세요.
+소스에서 설치하려면 새 터미널에서 `pyproject.toml`이 있는 폴더로 이동해 실행하세요.
+패키지 요구 사항은 Python 3.11 이상입니다. 이 경로에서는 3.11을 사용합니다.
+
+```sh
+uv --version
+uv python install 3.11
+uv tool install --python 3.11 .
+naver-mail --version
+```
+
+`naver-mail`을 찾지 못하면 `uv tool update-shell` 후 터미널을 다시 열고
+버전이 `0.1.0`인지 확인하세요. 이미 설치되어 있다면 [업데이트와 복구](#업데이트와-이전-버전-복구)를 따르세요.
+
+### 3. 메일 계정 설정과 진단
+
+AI 앱과 같은 사용자로 로그인하세요. OS별 준비 조건과 오류 해결 방법은 아래 링크에 있습니다.
+
+| 환경 | 준비할 보안 저장소 |
+| --- | --- |
+| [macOS](#macos에서-메일-계정-설정) | 로그인 키체인 잠금 해제 및 접근 허용 |
+| [Windows](#windows에서-메일-계정-설정) | 로컬 PowerShell에서 자격 증명 관리자 사용 가능 |
+| [Ubuntu Desktop 24.04 LTS amd64](#linux에서-메일-계정-설정) | GNOME 암호 로그인, 사용자 D-Bus와 잠금 해제된 로그인 키링 |
+
+`setup`에서 네이버 ID 또는 메일 주소를 입력하고 **숨김 입력 안내가 나올 때만** 앱 비밀번호를
+입력하세요. 한 줄씩 실행하고 실패하면 그 단계에서 멈추세요.
+
+```sh
+naver-mail setup
+naver-mail config
+naver-mail doctor
+naver-mail config downloads
+```
+
+주소와 저장소 출처, 진단의 읽기 전용 접근 성공, 다운로드 폴더를 확인하세요.
+폴더를 바꾸려면 [다운로드 설정](#지정-폴더에-첨부파일-다운로드)을 따르세요.
+실패하면 `naver-mail doctor --offline`으로 로컬 설정부터 확인한 뒤
+[연결 진단](#연결-진단)에 따라 복구하고 온라인 진단을 반복하세요.
+보안 저장소를 쓸 수 없으면 [환경변수로 연결](#환경변수로-연결)을 직접 선택할 수 있습니다.
+
+### 4. AI 앱 하나에 직접 등록
+
+[AI 연결 대상 등록](#ai-연결-대상-등록)에서 사용할 앱의 명령 하나만 실행하세요.
+출력된 설정을 직접 적용하고 앱을 재시작한 뒤 새 대화에서 다음과 같이 요청하세요.
+
+> naver_check_connection으로 네이버 메일 연결만 확인해 줘. 본문은 읽지 마.
+
+도구가 안 보이면 등록 범위와 실행 파일 경로를 확인하세요. 도구가 보이지만 실패하면
+3단계의 진단 결과와 앱의 실행 사용자·자격증명 출처를 대조하세요.
+
+### 5. 첫 검색과 다운로드
+
+아래 ‘견적’을 1단계에서 고른 제목 일부로 바꾸세요. 한 번에 하나씩 요청하세요.
+
+> naver_search_mail로 받은메일함(INBOX)에서 제목에 ‘견적’이 들어간 메시지를 찾아 줘.
+> 발신자와 날짜를 보여 주고 검색이 누락된 부분도 알려 줘.
+
+> 내가 고른 메시지의 message_ref로 naver_list_attachments를 호출해 이름과 크기를 보여 줘.
+> 아직 다운로드하지 마.
+
+> 방금 고른 항목의 attachment_ref와 같은 메시지의 message_ref로
+> naver_download_attachment를 호출해 하나만 저장해 줘. 열지 말고 경로와 크기를 알려 줘.
+
+결과의 `path`에 새 파일이 있고 크기가 `size_bytes`와 맞는지 확인하세요.
+메시지의 읽음 여부도 그대로여야 합니다. 결과가 부족하면 [부분 실패와 다음 페이지](#다음-페이지와-부분-결과)를
+확인하세요. 메일함을 생략한 전체 검색에서 제외 범위 확인을 요구하면
+[스팸과 휴지통 지정](#검색할-메일함과-기본-제외-범위-확인)을 먼저 마치세요.
+
+### 6. 계속 쓰거나 연결 끝내기
+
+버전을 바꾸려면 [백업과 재설치](#업데이트와-이전-버전-복구)를 따르세요.
+사용을 끝낼 때는 [AI 연결 해제·자격증명 삭제·프로그램 제거](#연결-해제와-제거) 중
+필요한 작업을 선택하세요. 네이버에서 접근까지 차단하려면 해당 앱 비밀번호를 폐기하세요.
 
 ## 설치와 실행
 
@@ -23,20 +114,19 @@ Python 3.11 이상과 [uv](https://docs.astral.sh/uv/getting-started/installatio
 배포 이름은 `naver-mail-mcp`, 설치되는 명령은 `naver-mail`입니다.
 이름과 로컬 산출물 생성은 PyPI나 GitHub 릴리스 게시를 뜻하지 않습니다.
 
-### 산출물 설치 — 저장소 복제 없이 실행
+### 산출물 설치
 
 wheel 파일을 받은 폴더에서 아래처럼 설치합니다. 아래 예시는 macOS·Linux 셸과
 Windows PowerShell에서 같은 인자를 사용합니다. 공백·한글이 포함된 파일 경로는 따옴표로 감쌉니다.
 공개 릴리스 URL은 아직 없으므로 실제 받은 파일의 경로를 지정하세요.
 
 ```sh
-uv tool install "./naver_mail_mcp-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 "./naver_mail_mcp-0.1.0-py3-none-any.whl"
 naver-mail --help
 naver-mail --version
-naver-mail serve
 ```
 
-소스 배포본을 받은 경우 첫 줄을 `uv tool install "./naver_mail_mcp-0.1.0.tar.gz"`로
+소스 배포본을 받은 경우 첫 줄을 `uv tool install --python 3.11 "./naver_mail_mcp-0.1.0.tar.gz"`로
 바꿉니다. 둘 중 한 방식으로 설치하면 됩니다. `naver-mail`을 찾지 못하면
 `uv tool update-shell`의 안내를 적용하고 새 터미널을 여세요.
 
@@ -55,11 +145,11 @@ uv sync --locked
 uv run --locked naver-mail --help
 uv run --locked naver-mail --version
 uv build
-uv tool install "./dist/naver_mail_mcp-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 "./dist/naver_mail_mcp-0.1.0-py3-none-any.whl"
 ```
 
 `uv build`는 `dist/`에 wheel과 소스 배포본을 생성합니다.
-소스에서 바로 도구로 설치하려면 마지막 두 줄 대신 `uv tool install .`을 사용합니다.
+소스에서 바로 도구로 설치하려면 마지막 두 줄 대신 `uv tool install --python 3.11 .`을 사용합니다.
 설치된 `naver-mail`은 저장소 밖의 폴더에서도 실행할 수 있습니다.
 빌드·설치 방식은 [uv 패키징 안내](https://docs.astral.sh/uv/guides/package/)를 따릅니다.
 
@@ -252,6 +342,10 @@ naver-mail doctor --env --json
 - 연결 제한은 5초, 읽기는 10초, 저장소 접근을 포함한 전체 진단은 30초입니다.
   로그인 전 연결 시간 초과나 연결 초기화에만 한 번 더 시도합니다.
 
+`connect_failed`이면 네트워크와 IMAP 접속 가능 여부를 확인하세요. Python 3.14.11에서는
+IMAPClient 3.0.1이 연결 중 읽기 전용 속성인 `IMAP4.file`에 값을 쓰면서 인증 전에
+실패할 수 있습니다. 이 조합이라면 [재설치](#업데이트와-이전-버전-복구) 시 Python 3.11을 선택하세요.
+
 실패한 단계의 안내에 따라 조치하세요. 예를 들어 `tls_failed`는 시스템 시각과 인증서를,
 `auth_failed`는 IMAP 설정과 앱 비밀번호를, `read_only_failed`는 받은메일함 접근을 확인하세요.
 공유할 때는 계정과 원본 오류를 제외한 진단 결과만 사용하세요.
@@ -289,6 +383,12 @@ naver-mail config print --client generic
 기존 소스용 `run-server.sh`와 `python -m naver_mail.server`도 계속 지원합니다.
 설치된 CLI를 사용하면 저장소 위치에 의존하지 않습니다.
 이 서버는 로컬 프로세스이며 웹·모바일이나 다른 컴퓨터에는 자동 연결되지 않습니다.
+
+| AI 연결 대상 | 적용 위치와 범위 | 재시작 후 확인 및 해제 |
+| --- | --- | --- |
+| Codex CLI | 사용자 `~/.codex/config.toml`(지정 시 `CODEX_HOME` 아래)에 출력된 TOML을 추가하거나 출력된 `codex mcp add` 명령만 실행합니다. | `codex mcp get naver-mail`과 새 세션의 `/mcp`로 확인합니다. 같은 사용자 설정에서 `codex mcp remove naver-mail`로 해제합니다. |
+| Claude Desktop | 사용자 설정 파일의 `mcpServers`에 JSON의 `naver-mail`만 병합합니다. macOS는 `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows는 `%APPDATA%\Claude\claude_desktop_config.json`입니다. | 완전히 종료 후 다시 열어 + → Connectors에서 확인합니다. 같은 파일에서 해당 항목만 삭제합니다. Linux 경로 출력만으로 앱 지원을 보장하지 않습니다. |
+| Claude Code | 출력된 `claude mcp add` 명령의 `--scope user`는 모든 프로젝트의 개인 설정(`~/.claude.json`)입니다. 현재 프로젝트에서만 쓰려면 그 폴더에서 `local`을 사용하세요. | 새 세션의 `/mcp`로 확인합니다. `claude mcp remove --scope user naver-mail`로 해제합니다. 등록이 `local`이면 같은 폴더에서 해제 범위도 `local`로 바꾸세요. |
 
 ## 도구와 데이터 처리
 
@@ -406,12 +506,12 @@ AI 호출에서 경로나 이름을 지정할 수 없습니다. 폴더 설정은
 
 ```sh
 naver-mail config downloads
-naver-mail config downloads --folder "/Users/me/Downloads/견적서" --max-mib 10
+naver-mail config downloads --folder "$HOME/견적서" --max-mib 10
 ```
 
 - 기본값은 사용자 다운로드 폴더 아래 `Naver Mail`입니다. 위치를 찾지 못하면
-  `--folder`로 본인의 절대경로를 지정하세요. Windows 예시는
-  `naver-mail config downloads --folder "C:\Users\me\Downloads\견적서"`입니다.
+  `--folder`로 본인의 절대경로를 지정하세요. Windows PowerShell 예시는
+  `naver-mail config downloads --folder "$HOME\견적서"`입니다.
   마지막 폴더는 저장할 때 만듭니다. 상위 폴더는 미리 준비하고 링크나 junction이 없는
   개인 로컬 폴더를 사용하세요. 이 설정은 환경변수 방식에서도 동일합니다.
 - 파일당 기본·최대 25 MiB이며 `--max-mib`로 1~25 사이 정수를 지정합니다.
@@ -507,7 +607,7 @@ naver-mail config downloads --folder "/Users/me/Downloads/견적서" --max-mib 1
    재설치 모두 같은 명령을 사용합니다. 설치가 실패하면 보관한 정상 버전으로 다시 실행하세요.
 
 ```sh
-uv tool install --reinstall "./naver_mail_mcp-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 --reinstall "./naver_mail_mcp-0.1.0-py3-none-any.whl"
 naver-mail --version
 naver-mail config
 naver-mail doctor --offline
@@ -579,3 +679,9 @@ CLI·MCP 진입점에 정적 타입 검사를 적용합니다. 기존 메일 파
 - [OpenAI MCP 안내](https://developers.openai.com/resources/docs-mcp)
 - [IMAPClient API](https://imapclient.readthedocs.io/en/3.0.1/api.html)
 - [Apple 키체인 오류](https://developer.apple.com/documentation/security/errsecinteractionnotallowed)
+
+## 기여와 보안 제보
+
+- [소스 설치](#소스-설치와-산출물-만들기) 후 별도 브랜치에서 변경하고 [개발 및 검증](#개발-및-검증)의 검사를 실행하세요. PR에 재현 절차, 변경 이유, 검증한 환경과 미확인 범위를 적으세요. 테스트에는 합성 메시지만 사용하세요.
+- 보안 문제는 공개 이슈나 PR에 올리지 마세요. 저장소의 Security → Report a vulnerability가 보이면 비공개로 영향 버전·재현 조건·가린 오류 코드만 보내세요. 메뉴가 없으면 저장소 소유자에게 비공개 연락 경로만 요청하고 경로가 확인될 때까지 세부 정보는 공유하지 마세요. 실제 비밀번호·메일·설정 파일은 보내지 마세요.
+- [변경 기록](CHANGELOG.md) · [MIT 라이선스](LICENSE) · [제3자 출처](NOTICE.md) · [첫 사용 검증 양식](docs/first-use.md)

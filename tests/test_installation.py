@@ -613,6 +613,8 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     source = tmp_path / "다음 버전"
     shutil.copytree(ROOT / "src", source / "src")
     shutil.copy(ROOT / "README.md", source)
+    shutil.copy(ROOT / "LICENSE", source)
+    shutil.copy(ROOT / "NOTICE.md", source)
     project = (ROOT / "pyproject.toml").read_text("utf-8")
     version = tomllib.loads(project)["project"]["version"]
     newer = version + ".post1"

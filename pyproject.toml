@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Local read-only Naver Mail MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
 dependencies = [
     "mcp==1.26.0", "imapclient==3.0.1", "keyring==25.7.0",
     "secretstorage==3.5.0; sys_platform == 'linux'",
