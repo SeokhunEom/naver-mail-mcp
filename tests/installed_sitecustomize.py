@@ -87,16 +87,20 @@ class SyntheticWinCred:
 
     @staticmethod
     def CredDelete(target, kind, flags):
-        assert target == "naver-mail-mcp/" + entry_file.read_text() and kind == 1 and flags == 0
+        SyntheticWinCred.check_target(target, kind, flags)
         entry_file.unlink()
 
     @staticmethod
-    def CredRead(target, kind, flags):
+    def check_target(target, kind, flags):
         if not entry_file.exists():
             error = OSError()
             error.winerror = 1168
             raise error
         assert target == "naver-mail-mcp/" + entry_file.read_text() and kind == 1 and flags == 0
+
+    @staticmethod
+    def CredRead(target, kind, flags):
+        SyntheticWinCred.check_target(target, kind, flags)
         data = json.dumps({"username": "reader@naver.com", "password": secret})
         return {"CredentialBlob": data.encode("utf-16-le")}
 
