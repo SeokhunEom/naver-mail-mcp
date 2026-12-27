@@ -140,10 +140,9 @@ def main() -> None:
                     except UnicodeEncodeError:
                         print(json.dumps(scope, indent=2))
                     if scope["scope_status"] == "confirmation_required":
+                        mode = " --env" if args.env else ""
                         print(
-                            "제외 미확정. 환경변수 모드에서는 저장할 수 없습니다."
-                            if args.env
-                            else "제외 미확정. naver-mail config folders --junk 이름 --trash 이름",
+                            f"미확정. naver-mail config folders{mode} --junk 이름 --trash 이름",
                             file=sys.stderr,
                         )
                 elif args.action == "print":

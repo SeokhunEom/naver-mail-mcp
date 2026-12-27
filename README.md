@@ -144,7 +144,7 @@ $mail
 비밀번호를 명령 인수, 채팅, AI 설정에 넣지 마세요. 인증과 읽기 전용 접근을 확인한 뒤
 [Windows 자격 증명 관리자](https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw)에
 `naver-mail-mcp/<entry>`라는 일반 자격 증명을 저장합니다. 같은 값을 다시 읽어야 설정이 교체됩니다.
-`%APPDATA%\naver-mail-mcp\config.json`에는 버전, 주소, 출처와 항목 식별자를 기록하며 제외 설정을 확정하면 메일함 이름도 기록합니다.
+`%APPDATA%\naver-mail-mcp\config.json`에는 버전, 주소, 출처와 항목 식별자만 기록합니다.
 `config`에서 주소와 `windows-credential-manager`를 확인하세요. AI 앱에는 위에서 출력한
 실행 파일의 전체 경로와 인수 `serve`를 따로 지정합니다.
 
@@ -322,11 +322,14 @@ naver-mail config folders --reset
 ```
 
 두 번째 명령은 직접 지정을 지우고 서버 판정으로 돌아갈 때만 사용합니다.
-직접 지정하면 일반 설정이 버전 2로 바뀌고 `exclusions`에 `junk`와 `trash` 이름을 저장합니다.
-버전 1만 읽는 CLI로 돌아가기 전에 현재 CLI에서 `--reset`으로 버전 1을 복원하세요.
-계정을 다시 설정하면 지정이 초기화됩니다. 이름 변경 후에는 다시 지정하세요.
-같은 이름으로 재생성된 메일함은 구별할 수 없습니다. 기존 macOS 연결은 이관 후 저장할 수 있습니다.
-`naver-mail config folders --env`는 저장된 계정과 제외 설정을 읽거나 변경하지 않습니다.
+직접 지정하면 일반 설정 폴더의 `folders.json`에 버전 1, 메일 주소의 SHA-256 해시와
+두 메일함 이름을 저장합니다. 파일은 한 계정분만 유지합니다. 다른 계정에서는 기존 지정을
+무시하고 새로 확정하면 교체합니다. 이름 변경 후에는 다시 지정하세요.
+같은 이름으로 재생성된 메일함은 구별할 수 없습니다.
+환경변수 방식은 조회·지정·초기화 명령에 `--env`를 붙이세요. 같은 계정이면
+`serve --env`도 같은 제외 설정을 사용합니다. 환경변수 값이나 출처 선택은 저장하지 않습니다.
+검색 입력으로 쓸 수 없는 이름(500자 초과, 제어 문자 등)은 목록에서 빼고
+`unsupported_count`에 개수를 표시합니다.
 
 **판정 근거와 검증 범위**
 [RFC 6154 §2](https://www.rfc-editor.org/rfc/rfc6154#section-2)의 IMAP LIST 속성

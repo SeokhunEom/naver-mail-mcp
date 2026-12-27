@@ -96,13 +96,14 @@ FolderRole = Literal["junk", "trash", "sent", "archive"]
 
 
 class Folder(BaseModel):
-    name: Text
+    name: Text = Field(min_length=1)
     role: FolderRole | None
     included_by_default: bool | None
 
 
 class FolderScope(BaseModel):
     folders: list[Folder]
+    unsupported_count: int
     scope_status: Literal["server", "user", "confirmation_required"]
     search_default: Literal["INBOX"] = "INBOX"
     untrusted_content: Literal[True] = True

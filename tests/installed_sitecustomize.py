@@ -49,6 +49,7 @@ class InstalledIMAP(FakeIMAP):
             return [
                 ((), b"/", "INBOX"),
                 ((), b"/", "Spam"),
+                ((), b"/", "긴" * 501),
                 ((), b"/", junk),
                 ((), b"/", "휴지통"),
                 ((b"\\NoSelect",), b"/", "parent"),

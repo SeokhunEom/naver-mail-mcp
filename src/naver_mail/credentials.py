@@ -2,7 +2,7 @@
 
 import json
 import os
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from importlib import import_module
 
 from keyring.errors import KeyringLocked
@@ -54,7 +54,6 @@ def store_error_detail(exc: Exception) -> str:
 class Credentials:
     username: str
     password: str = field(repr=False)
-    exclusions: profile.Exclusions | None = field(default=None, repr=False)
 
 
 def make_credentials(username: str, password: str) -> Credentials:
@@ -171,7 +170,7 @@ def credentials_for(settings: profile.Settings | None) -> Credentials:
             "[store_invalid] 설정과 보안 저장소의 메일 계정이 다릅니다. "
             "naver-mail setup으로 다시 설정하세요."
         )
-    return replace(credentials, exclusions=settings.exclusions)
+    return credentials
 
 
 def save_credentials(credentials: Credentials, entry: str) -> None:

@@ -466,6 +466,7 @@ def test_folder_scope_confirmation(installed_cli, tmp_path, caplog, hooks):
         scope = json.loads(result.stdout)
         assert scope["scope_status"] == status
         assert "parent" not in result.stdout
+        assert scope["unsupported_count"] == 1
 
         async def compare(session, initialized):
             response = await session.call_tool("naver_list_folders")
@@ -485,9 +486,9 @@ def test_folder_scope_confirmation(installed_cli, tmp_path, caplog, hooks):
     assert json.loads(command().stdout)["scope_status"] == "user"
     (hooks / "renamed").touch()
     assert check_scope("confirmation_required")["변경됨"] is None
-    config = hooks / "user/config.json"
+    config = hooks / "user/folders.json"
     data = json.loads(config.read_text())
-    del data["source"]
+    del data["account"]
     config.write_text(json.dumps(data))
     broken = command()
     assert broken.returncode and "config_invalid" in broken.stderr
@@ -497,3 +498,40 @@ def test_folder_scope_confirmation(installed_cli, tmp_path, caplog, hooks):
         assert result.isError and result.structuredContent["code"] == "config_invalid"
 
     run_server_check(installed_cli, tmp_path, caplog, check_error, hooks=hooks)
+
+
+def test_env_folder_confirmation(installed_cli, tmp_path, caplog, hooks):
+    executable, workspace, env = installed_cli
+    env = {
+        **env,
+        "PYTHONPATH": str(hooks),
+        "NAVER_MAIL_USERNAME": "temporary",
+        "NAVER_MAIL_APP_PASSWORD": "environment-secret",
+    }
+    (hooks / "expect_environment").touch()
+    (hooks / "ambiguous").touch()
+    result = run(
+        executable,
+        "config",
+        "folders",
+        "--env",
+        "--junk",
+        "스팸메일함",
+        "--trash",
+        "휴지통",
+        cwd=workspace,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["scope_status"] == "user"
+    assert not (hooks / "user/config.json").exists()
+    saved = (hooks / "user/folders.json").read_text()
+    assert "temporary" not in saved and "environment-secret" not in saved
+
+    async def compare(session, initialized):
+        response = await session.call_tool("naver_list_folders")
+        assert response.structuredContent == json.loads(result.stdout)
+
+    run_server_check(
+        (executable, workspace, env), tmp_path, caplog, compare, hooks=hooks, args=["--env"]
+    )

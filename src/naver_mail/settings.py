@@ -1,5 +1,6 @@
 """Versioned, non-secret pointer to the single active credential entry."""
 
+import hashlib
 import json
 import os
 import re
@@ -30,28 +31,11 @@ def store_source() -> str:
 
 
 @dataclass(frozen=True)
-class Exclusions:
-    junk: str
-    trash: str
-
-    def __post_init__(self):
-        for name in (self.junk, self.trash):
-            if (
-                not isinstance(name, str)
-                or not re.fullmatch(r"[^\x00-\x1f\x7f\ud800-\udfff]{1,500}", name)
-                or name.upper() == "INBOX"
-                or self.junk == self.trash
-            ):
-                raise ValueError
-
-
-@dataclass(frozen=True)
 class Settings:
     username: str
     entry: str
     version: int = 1
     source: str = field(default_factory=store_source)
-    exclusions: Exclusions | None = None
 
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}@naver\.com")
@@ -78,8 +62,7 @@ def settings_path() -> Path:
     return base / "naver-mail-mcp/config.json"
 
 
-def read_settings() -> Settings | None:
-    path = settings_path()
+def _read_config(path: Path) -> dict | None:
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -94,13 +77,19 @@ def read_settings() -> Settings | None:
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError
-        if type(data["version"]) is not int or data["version"] not in (1, 2):
+        return data
+    except (ValueError, RecursionError):
+        raise MailError("[config_invalid] 설정 파일 형식을 확인하세요.") from None
+
+
+def read_settings() -> Settings | None:
+    data = _read_config(settings_path())
+    if data is None:
+        return None
+    try:
+        if type(data["version"]) is not int or data["version"] != 1:
             raise MailError("[config_version] 이 설정 버전을 지원하는 CLI를 사용해 주세요.")
-        required = {"username", "entry", "source", "version"}
-        if data["version"] == 2:
-            required.add("exclusions")
-            data["exclusions"] = Exclusions(**data["exclusions"])
-        if set(data) != required:
+        if set(data) != {"username", "entry", "version", "source"}:
             raise ValueError
         settings = Settings(**data)
         if (
@@ -116,15 +105,15 @@ def read_settings() -> Settings | None:
 
 
 def activate(settings: Settings) -> None:
-    path = settings_path()
+    _write_config(settings_path(), asdict(settings))
+
+
+def _write_config(path: Path, data: dict) -> None:
     pending = None
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             pending = Path(stream.name)
-            data = asdict(settings)
-            if settings.exclusions is None:
-                del data["exclusions"]
             stream.write(json.dumps(data).encode())
             stream.flush()
             os.fsync(stream.fileno())
@@ -134,3 +123,56 @@ def activate(settings: Settings) -> None:
     finally:
         if pending is not None:
             pending.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class Exclusions:
+    junk: str
+    trash: str
+
+    def __post_init__(self):
+        for name in (self.junk, self.trash):
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[^\x00-\x1f\x7f\ud800-\udfff]{1,500}", name)
+                or name.upper() == "INBOX"
+                or self.junk == self.trash
+            ):
+                raise ValueError
+
+
+def _account_id(username: str) -> str:
+    return hashlib.sha256(username.encode()).hexdigest()
+
+
+def read_exclusions(username: str) -> Exclusions | None:
+    data = _read_config(settings_path().with_name("folders.json"))
+    if data is None:
+        return None
+    try:
+        if set(data) != {"version", "account", "exclusions"}:
+            raise ValueError
+        if type(data["version"]) is not int or data["version"] != 1:
+            raise MailError("[config_version] 이 메일함 설정 버전을 지원하는 CLI를 사용하세요.")
+        if not re.fullmatch(r"[a-f0-9]{64}", data["account"]):
+            raise ValueError
+        if data["account"] != _account_id(username):
+            return None
+        return Exclusions(**data["exclusions"])
+    except (ValueError, TypeError):
+        raise MailError("[config_invalid] folders.json의 백업을 확인하세요.") from None
+
+
+def save_exclusions(username: str, value: Exclusions | None) -> None:
+    path = settings_path().with_name("folders.json")
+    previous = read_exclusions(username)
+    if value is None:
+        if previous is not None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                raise MailError("[config_write] 메일함 설정 삭제 권한을 확인하세요.") from None
+        return
+    _write_config(
+        path, {"version": 1, "account": _account_id(username), "exclusions": asdict(value)}
+    )
