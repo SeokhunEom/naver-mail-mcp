@@ -447,3 +447,53 @@ def test_guide_rejects_uvx_cache_but_keeps_installed_launcher(installed_cli, tmp
             assert result.returncode != 0
             assert "uv tool install" in result.stderr
             assert not result.stdout
+
+
+def test_folder_scope_confirmation(installed_cli, tmp_path, caplog, hooks):
+    executable, workspace, env = installed_cli
+    env = {**env, "PYTHONPATH": str(hooks)}
+    (hooks / "ambiguous").touch()
+    setup = run(executable, "setup", "--migrate", cwd=workspace, env=env)
+    assert setup.returncode == 0, setup.stderr
+
+    def command(*args):
+        (hooks / "ready").unlink(missing_ok=True)
+        return run(executable, "config", "folders", *args, cwd=workspace, env=env)
+
+    def check_scope(status, *args):
+        result = command(*args)
+        assert result.returncode == 0, result.stderr
+        scope = json.loads(result.stdout)
+        assert scope["scope_status"] == status
+        assert "parent" not in result.stdout
+
+        async def compare(session, initialized):
+            response = await session.call_tool("naver_list_folders")
+            assert not response.isError
+            assert response.structuredContent == scope
+
+        run_server_check(installed_cli, tmp_path, caplog, compare, hooks=hooks)
+        return {f["name"]: f["included_by_default"] for f in scope["folders"]}
+
+    pending = check_scope("confirmation_required")
+    assert pending["스팸메일함"] is None
+    assert pending["Spam"] is None
+    confirmed = check_scope("user", "--junk", "스팸메일함", "--trash", "휴지통")
+    assert confirmed == {"INBOX": True, "Spam": True, "스팸메일함": False, "휴지통": False}
+    invalid = command("--junk", "parent", "--trash", "휴지통")
+    assert invalid.returncode and "invalid_exclusions" in invalid.stderr
+    assert json.loads(command().stdout)["scope_status"] == "user"
+    (hooks / "renamed").touch()
+    assert check_scope("confirmation_required")["변경됨"] is None
+    config = hooks / "user/config.json"
+    data = json.loads(config.read_text())
+    del data["source"]
+    config.write_text(json.dumps(data))
+    broken = command()
+    assert broken.returncode and "config_invalid" in broken.stderr
+
+    async def check_error(session, initialized):
+        result = await session.call_tool("naver_list_folders")
+        assert result.isError and result.structuredContent["code"] == "config_invalid"
+
+    run_server_check(installed_cli, tmp_path, caplog, check_error, hooks=hooks)

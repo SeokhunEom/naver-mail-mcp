@@ -208,7 +208,7 @@ def test_login_error_sanitized_and_disconnected(connected):
 
 def test_nonselectable_folders_are_excluded(connected):
     _, service = connected
-    assert service.list_folders()["folders"] == [{"name": "INBOX"}, {"name": "보관함"}]
+    assert "parent" not in {item["name"] for item in service.list_folders()["folders"]}
 
 
 def test_html_mail_without_loading_remote_assets():

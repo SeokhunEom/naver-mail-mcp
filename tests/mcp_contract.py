@@ -17,7 +17,20 @@ async def assert_mail_tools(session, initialized):
     assert connection.structuredContent["read_only"]
     folders = await session.call_tool("naver_list_folders")
     assert not folders.isError
-    assert folders.structuredContent["folders"] == [{"name": "INBOX"}, {"name": "보관함"}]
+    scope = folders.structuredContent
+    assert scope["scope_status"] == "server"
+    assert scope["search_default"] == "INBOX"
+    assert {f["name"]: f["included_by_default"] for f in scope["folders"]} == {
+        "INBOX": True,
+        "보관함": True,
+        "보낸메일함": True,
+        "보관함/휴지통": True,
+        "Spam": False,
+        "삭제 & 보관 ": False,
+    }
+    explicit = await session.call_tool("naver_search_mail", {"folder": "삭제 & 보관 "})
+    assert not explicit.isError
+    assert explicit.structuredContent["folder"] == "삭제 & 보관 "
     result = await session.call_tool("naver_search_mail", {"query": "일정", "limit": 1})
     assert not result.isError
     message = result.structuredContent["messages"][0]

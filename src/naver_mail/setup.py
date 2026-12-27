@@ -61,3 +61,42 @@ def _finish(previous: Settings | None, candidate: Settings) -> Settings:
                 "[cleanup_failed] 새 설정이 적용되었습니다. 이전 항목 삭제를 확인하지 못했습니다."
             ) from None
     return candidate
+
+
+def configure_folders(junk: str | None, trash: str | None, reset: bool, use_env: bool) -> dict:
+    from dataclasses import replace
+
+    from .credentials import active_settings, credentials_for, environment_credentials
+    from .settings import Exclusions
+
+    changing = junk is not None or trash is not None
+    if (reset and changing) or (use_env and (reset or changing)):
+        raise MailError(
+            "[invalid_exclusions] --env 또는 --reset과 제외 지정을 함께 쓸 수 없습니다."
+        )
+    if use_env:
+        return MailService(environment_credentials()).list_folders()
+
+    current = active_settings()
+    credentials = credentials_for(current)
+    if not changing and not reset:
+        return MailService(credentials).list_folders()
+    if current is None:
+        raise MailError("[config_missing] naver-mail setup --migrate 후 다시 시도하세요.")
+    exclusions = None
+    if changing:
+        try:
+            if junk is None or trash is None:
+                raise ValueError
+            exclusions = Exclusions(junk, trash)
+        except ValueError:
+            raise MailError(
+                "[invalid_exclusions] INBOX 이외의 서로 다른 --junk와 --trash를 지정하세요."
+            ) from None
+    result = MailService(replace(credentials, exclusions=exclusions)).list_folders()
+    if changing and result["scope_status"] != "user":
+        raise MailError("[invalid_exclusions] 목록에서 선택 가능한 정확한 이름을 확인하세요.")
+    if read_settings() != current:
+        raise MailError("[config_changed] 다른 설정 작업이 완료되었습니다.")
+    activate(replace(current, version=2 if changing else 1, exclusions=exclusions))
+    return result

@@ -43,6 +43,18 @@ def forbid_network(*args, **kwargs):
 
 
 class InstalledIMAP(FakeIMAP):
+    def list_folders(self):
+        if (root / "ambiguous").exists():
+            junk = "변경됨" if (root / "renamed").exists() else "스팸메일함"
+            return [
+                ((), b"/", "INBOX"),
+                ((), b"/", "Spam"),
+                ((), b"/", junk),
+                ((), b"/", "휴지통"),
+                ((b"\\NoSelect",), b"/", "parent"),
+            ]
+        return super().list_folders()
+
     def login(self, username, password):
         expected = ("reader@naver.com", secret)
         if (root / "expect_environment").exists():

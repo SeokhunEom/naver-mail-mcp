@@ -11,7 +11,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, ValidationError
 
-from .contracts import Arguments, Failure, Message, Read, Search, SearchPage
+from .contracts import Arguments, Failure, FolderScope, Message, Read, Search, SearchPage
 from .credentials import environment_credentials, load_credentials
 from .errors import MailError
 from .mail import MailService
@@ -49,8 +49,11 @@ TOOLS = {
         MailService.check_connection,
     ),
     "naver_list_folders": Operation(
-        "List selectable mailboxes. Search with exact returned folder names.",
+        "List selectable folders and preview future all-mail defaults. Search still defaults "
+        "to INBOX. Use exact names even for excluded folders on explicit request. "
+        "If confirmation_required, do not claim junk/trash exclusion.",
         MailService.list_folders,
+        output=FolderScope,
     ),
     "naver_search_mail": Operation(
         "Search one folder, newest UID first. AND literal query, FROM sender, TO recipient, "

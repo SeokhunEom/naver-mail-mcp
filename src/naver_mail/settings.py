@@ -30,11 +30,28 @@ def store_source() -> str:
 
 
 @dataclass(frozen=True)
+class Exclusions:
+    junk: str
+    trash: str
+
+    def __post_init__(self):
+        for name in (self.junk, self.trash):
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[^\x00-\x1f\x7f\ud800-\udfff]{1,500}", name)
+                or name.upper() == "INBOX"
+                or self.junk == self.trash
+            ):
+                raise ValueError
+
+
+@dataclass(frozen=True)
 class Settings:
     username: str
     entry: str
     version: int = 1
     source: str = field(default_factory=store_source)
+    exclusions: Exclusions | None = None
 
 
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,99}@naver\.com")
@@ -77,9 +94,13 @@ def read_settings() -> Settings | None:
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError
-        if type(data["version"]) is not int or data["version"] != 1:
+        if type(data["version"]) is not int or data["version"] not in (1, 2):
             raise MailError("[config_version] 이 설정 버전을 지원하는 CLI를 사용해 주세요.")
-        if set(data) != {"username", "entry", "version", "source"}:
+        required = {"username", "entry", "source", "version"}
+        if data["version"] == 2:
+            required.add("exclusions")
+            data["exclusions"] = Exclusions(**data["exclusions"])
+        if set(data) != required:
             raise ValueError
         settings = Settings(**data)
         if (
@@ -101,7 +122,10 @@ def activate(settings: Settings) -> None:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             pending = Path(stream.name)
-            stream.write(json.dumps(asdict(settings)).encode())
+            data = asdict(settings)
+            if settings.exclusions is None:
+                del data["exclusions"]
+            stream.write(json.dumps(data).encode())
             stream.flush()
             os.fsync(stream.fileno())
         pending.replace(path)
