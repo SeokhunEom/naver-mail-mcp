@@ -486,6 +486,60 @@ naver-mail config downloads --folder "/Users/me/Downloads/견적서" --max-mib 1
   비밀번호를 폐기합니다. macOS 저장 항목은 `local.codex.naver-mail`, Windows는 `naver-mail-mcp/<entry>`입니다.
   Linux는 로그인 키링에서 `service=naver-mail-mcp`와 설정의 `entry`가 일치하는 항목입니다.
 
+## 업데이트와 이전 버전 복구
+
+실행할 때 자동으로 업데이트하지 않습니다. AI 연결 대상과 실행 중인 서버를 종료하고
+설정 작업을 하나씩 진행하세요. 현재 버전과 정상 동작했던 설치 파일을 보관합니다.
+
+1. `naver-mail --version`으로 버전을 기록합니다. 저장소를 쓰면 `naver-mail config`로
+   메일 주소를 확인하고 `naver-mail doctor --offline`이 성공한 뒤 `naver-mail config backup`을
+   실행합니다. 환경변수만 쓰면 백업을 건너뛰고 진단에 `--env`를 추가합니다.
+2. 백업은 각 OS의 아래 설정 안내에 나온 `config.json` 옆의 `config.backup.json`입니다.
+   형식 버전 1의 주소·저장소 종류·항목 식별자·버전만 담습니다. 주소가 있으므로 비공개로
+   보관하세요. `backup_exists`가 뜨면 기존 백업을 버전별로 따로 보관한 뒤 다시 실행하세요.
+   메일함 제외 설정과 다운로드 위치도 복구하려면 같은 폴더에 있는 `folders.json`,
+   `downloads.json`을 별도로 보관하세요. 앱 비밀번호나 환경변수는 복사하지 마세요.
+3. 출처와 버전을 확인한 wheel 또는 소스 배포본을 준비합니다. 공개 릴리스가 나오면
+   해당 태그의 파일명과 SHA-256을 대조하세요. macOS는 `shasum -a 256 "파일경로"`,
+   Linux는 `sha256sum "파일경로"`, PowerShell은 `Get-FileHash "파일경로" -Algorithm SHA256`을
+   사용합니다. 값이 다르면 설치하지 마세요.
+4. 아래 예시의 경로를 **설치할 버전의 실제 파일**로 바꾸세요. 업데이트와 이전 버전
+   재설치 모두 같은 명령을 사용합니다. 설치가 실패하면 보관한 정상 버전으로 다시 실행하세요.
+
+```sh
+uv tool install --reinstall "./naver_mail_mcp-0.1.0-py3-none-any.whl"
+naver-mail --version
+naver-mail config
+naver-mail doctor --offline
+```
+
+`config_version` 또는 `config_invalid`가 나오면 버전 숫자를 직접 바꾸지 마세요.
+설정을 읽을 수 있는 버전으로 돌아가거나, 서버를 종료한 상태에서 문제가 된 파일을
+다른 이름으로 보관하고 같은 사용자·버전에서 만든 정상 백업을 원래 이름(`config.json`)으로
+복사하세요. 복구 중 macOS에서 이 파일이 없으면 예전 계정이 선택될 수 있습니다.
+다시 주소와 오프라인 진단을 확인하세요. 계정 교체나 삭제로 저장소 항목이 없어졌다면
+백업만으로 비밀번호를 복원할 수 없습니다. `naver-mail setup`으로 다시 설정하세요.
+마지막으로 `naver-mail doctor`를 실행하고, AI 연결 대상의 실행 경로를 확인한 뒤 재시작하세요.
+
+## 연결 해제와 제거
+
+원하는 작업만 선택하세요. 자격증명도 지우려면 **프로그램 제거 전**에 실행하세요.
+실행 중인 서버는 먼저 종료하세요. 아래 작업은 다운로드한 첨부파일을 지우지 않습니다.
+
+| 목적 | 방법과 남는 항목 |
+| --- | --- |
+| AI 연결 해제 | [AI 연결 대상 등록](#ai-연결-대상-등록)의 대상별 안내에 따라 등록한 범위에서 해당 서버만 제거하고 재시작합니다. 프로그램과 자격증명은 남습니다. |
+| 현재 자격증명 삭제 | `naver-mail config`에서 주소를 확인한 뒤 `naver-mail credentials clear`를 실행합니다. 추가 질문 없이 현재 설정이 가리키는 이 도구의 항목만 삭제합니다. 일반 설정과 백업, AI 등록, macOS의 이전 `default`는 유지합니다. |
+| 예전 macOS 연결 삭제 | 이전 소스와 이관에 더 이상 사용하지 않을 때만 `naver-mail credentials clear --legacy`로 `local.codex.naver-mail`의 `default`만 삭제합니다. |
+| 환경변수 전달 중단 | `naver-mail credentials clear --env`는 안내만 출력합니다. 부모 프로세스나 셸 시작 파일, GUI 실행 환경에서 `NAVER_MAIL_USERNAME`과 `NAVER_MAIL_APP_PASSWORD`를 직접 제거하고 앱을 재시작하세요. 저장소 항목은 그대로입니다. |
+| 프로그램 제거 | `uv tool uninstall naver-mail-mcp`를 실행합니다. AI 등록, 일반 설정, OS 저장소 항목과 환경변수는 남습니다. |
+
+`config_missing`은 대상 설정이 없고 `store_missing`은 해당 저장소 항목이 없어 삭제할 것이
+없다는 뜻입니다. `store_denied`는 권한을 확인하세요. `clear_failed`는 항목이 남아 있고
+`clear_unverified`는 삭제 여부를 확인하지 못한 상태입니다. 잠금과 접근 권한을 확인한 뒤
+같은 명령으로 다시 확인하세요. 일반 설정에 주소가 표시되어도 비밀번호가 남아 있다는 뜻은
+아닙니다. 로컬 항목 삭제로 네이버에서 발급한 앱 비밀번호가 폐기되지는 않습니다.
+
 ## 개발 및 검증
 
 의존성은 `uv.lock`에 고정합니다. 저장소 루트에서 실행합니다.

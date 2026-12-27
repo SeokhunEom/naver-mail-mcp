@@ -72,6 +72,7 @@ def main() -> None:
     doctor_help = "메일 연결 단계별 진단"
     offline_help = "네이버 접속 없이 로컬 검사만 실행"
     json_help = "진단 결과를 JSON으로 출력"
+    clear_help = "현재 설정의 자격증명만 삭제"
     migrate_help = "기존 macOS 키체인 default 항목 이관"
     try:
         (description + serve_help + env_success).encode(sys.stdout.encoding or "utf-8")
@@ -88,6 +89,7 @@ def main() -> None:
         doctor_help = "Check mail connection"
         offline_help = "Skip network checks"
         json_help = "Print JSON"
+        clear_help = "Clear the configured credential"
         migrate_help = "Import the legacy macOS Keychain entry"
 
     parser = Parser(prog="naver-mail", description=description)
@@ -97,10 +99,17 @@ def main() -> None:
         installed = None
     parser.add_argument("--version", action="version", version=f"%(prog)s {installed or 'unknown'}")
     commands = parser.add_subparsers(dest="command")
+    credentials = commands.add_parser("credentials", help=clear_help)
+    actions = credentials.add_subparsers(dest="action", required=True)
+    clear = actions.add_parser("clear", description=clear_help, allow_abbrev=False)
+    target = clear.add_mutually_exclusive_group()
+    target.add_argument("--env", action="store_true", help=env_help)
+    target.add_argument("--legacy", action="store_true", help="macOS Keychain default")
     server = commands.add_parser("serve", help=serve_help, allow_abbrev=False)
     server.add_argument("--env", action="store_true", help=env_help)
     config = commands.add_parser("config", help=config_help)
     actions = config.add_subparsers(dest="action")
+    actions.add_parser("backup", allow_abbrev=False)
     downloads = actions.add_parser("downloads", allow_abbrev=False)
     downloads.add_argument("--folder")
     downloads.add_argument("--max-mib", type=int)
@@ -130,10 +139,24 @@ def main() -> None:
         from .server import main as serve
 
         serve(use_env=args.env)
-    elif args.command in ("setup", "config"):
+    elif args.command in ("setup", "config", "credentials"):
         try:
-            if args.command == "config":
-                if args.action == "downloads":
+            if args.command == "credentials":
+                from .credentials import clear_credentials
+
+                if args.env:
+                    print(
+                        "저장소와 환경변수를 변경하지 않았습니다. 부모 프로세스, 셸 설정 또는 "
+                        "GUI 실행 환경에서 NAVER_MAIL_USERNAME과 NAVER_MAIL_APP_PASSWORD를 "
+                        "직접 제거하고 앱을 다시 시작하세요."
+                    )
+                else:
+                    print(clear_credentials(legacy=args.legacy))
+            elif args.command == "config":
+                if args.action == "backup":
+                    profile.backup_settings()
+                    print("config.backup.json에 메일 계정 일반 설정만 백업했습니다.")
+                elif args.action == "downloads":
                     data = profile.download_settings(args.folder, args.max_mib)
                     try:
                         print(json.dumps(data, ensure_ascii=False))

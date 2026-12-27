@@ -33,9 +33,14 @@ class MemoryKeychain:
 
     def get_password(self, service, account):
         assert service == "local.codex.naver-mail"
-        expected = entry_file.read_text() if entry_file.exists() else "default"
-        assert account == expected
+        if account != "default" and not entry_file.exists():
+            return None
+        assert account == "default" or account == entry_file.read_text()
         return json.dumps({"username": "reader@naver.com", "password": secret})
+
+    def delete_password(self, service, account):
+        assert service == "local.codex.naver-mail" and account == entry_file.read_text()
+        entry_file.unlink()
 
 
 def forbid_network(*args, **kwargs):
@@ -81,7 +86,16 @@ class SyntheticWinCred:
         entry_file.write_text(entry)
 
     @staticmethod
+    def CredDelete(target, kind, flags):
+        assert target == "naver-mail-mcp/" + entry_file.read_text() and kind == 1 and flags == 0
+        entry_file.unlink()
+
+    @staticmethod
     def CredRead(target, kind, flags):
+        if not entry_file.exists():
+            error = OSError()
+            error.winerror = 1168
+            raise error
         assert target == "naver-mail-mcp/" + entry_file.read_text() and kind == 1 and flags == 0
         data = json.dumps({"username": "reader@naver.com", "password": secret})
         return {"CredentialBlob": data.encode("utf-16-le")}
@@ -134,7 +148,13 @@ class SyntheticBus:
             }
             entry_file.write_text(self.entry)
             return new_method_return(message)
+        if method == "Delete":
+            assert fields[HeaderFields.path] == item
+            entry_file.unlink()
+            return new_method_return(message, "o", ("/",))
         if method == "SearchItems":
+            if not entry_file.exists():
+                return new_method_return(message, "ao", ([],))
             assert message.body[0] == {"service": "naver-mail-mcp", "entry": entry_file.read_text()}
             return new_method_return(message, "ao", ([item],))
         if method == "GetSecret":

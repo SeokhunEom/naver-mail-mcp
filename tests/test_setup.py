@@ -47,6 +47,8 @@ class Keychain:
     def delete_password(self, service, account):
         if self.failure == "cleanup":
             raise PermissionError(SECRET)
+        if account not in self.entries:
+            raise RuntimeError(-25300)
         del self.entries[account]
 
 
@@ -193,6 +195,9 @@ def test_bad_settings_do_not_fall_back_or_get_overwritten(terminal, field, value
     path.write_text(json.dumps(data))
     before = store.entries.copy()
     invoke("config", status=1)
+    invoke("config", "backup", status=1)
+    assert not path.with_name("config.backup.json").exists()
+    invoke("credentials", "clear", status=1)
     invoke("setup", status=1)
     with pytest.raises(MailError):
         credentials.load_credentials()
@@ -263,3 +268,79 @@ def test_exclusions_do_not_follow_account_replacement(terminal):
     invoke("setup", user="another")
     assert json.loads(invoke(*args))["scope_status"] == "server"
     assert "exclusions" not in json.loads(settings.settings_path().read_text())
+
+
+def test_clear_keeps_pointer_to_prevent_legacy_fallback(terminal):
+    invoke, _, store = terminal
+    invoke("setup")
+    path = settings.settings_path()
+    previous = path.read_bytes()
+    assert "삭제 완료" in invoke("credentials", "clear")
+    assert set(store.entries) == {"default"}
+    assert path.read_bytes() == previous
+    with pytest.raises(MailError, match="store_missing"):
+        credentials.load_credentials()
+    assert "store_missing" in invoke("credentials", "clear")
+    assert "설정 완료" in invoke("setup")
+
+
+@pytest.mark.parametrize("fault", ["cleanup", "ignored", "interrupt", "unverified"])
+def test_clear_reports_observed_result(terminal, fault, monkeypatch):
+    invoke, _, store = terminal
+    invoke("setup")
+    store.failure = fault
+    original = store.delete_password
+
+    def delete(service, account):
+        if fault == "ignored":
+            return
+        original(service, account)
+        if fault == "interrupt":
+            raise KeyboardInterrupt
+        store.failure = "locked"
+
+    monkeypatch.setattr(store, "delete_password", delete)
+    if fault == "interrupt":
+        assert "삭제 완료" in invoke("credentials", "clear")
+    else:
+        result = invoke("credentials", "clear", status=1)
+        assert {
+            "cleanup": "store_denied",
+            "ignored": "clear_failed",
+            "unverified": "clear_unverified",
+        }[fault] in result
+        assert "삭제 완료" not in result
+    assert len(store.entries) == (2 if fault in {"cleanup", "ignored"} else 1)
+
+
+def test_clear_environment_only_explains_removal(terminal, monkeypatch):
+    invoke, _, store = terminal
+    invoke("setup")
+    before = store.entries.copy()
+    monkeypatch.setenv("NAVER_MAIL_APP_PASSWORD", SECRET)
+    output = invoke("credentials", "clear", "--env")
+    assert "NAVER_MAIL_APP_PASSWORD" in output and "NAVER_MAIL_USERNAME" in output
+    assert "부모 프로세스" in output and store.entries == before
+
+
+def test_clear_legacy_requires_explicit_choice(terminal):
+    invoke, _, store = terminal
+    assert "config_missing" in invoke("credentials", "clear")
+    assert "default" in store.entries
+    invoke("setup", "--migrate")
+    assert "삭제 완료" in invoke("credentials", "clear", "--legacy")
+    assert "default" not in store.entries
+    assert credentials.load_credentials().password == "legacy-secret"
+
+
+def test_failed_legacy_migration_preserves_current_and_backup(terminal):
+    invoke, _, store = terminal
+    invoke("setup")
+    invoke("config", "backup")
+    path = settings.settings_path()
+    previous = path.read_bytes()
+    entries = store.entries.copy()
+    store.failure = "denied"
+    assert "store_denied" in invoke("setup", "--migrate", status=1)
+    assert path.read_bytes() == path.with_name("config.backup.json").read_bytes() == previous
+    assert entries == store.entries
