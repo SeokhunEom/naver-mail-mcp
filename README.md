@@ -296,15 +296,61 @@ naver-mail config print --client generic
 | --- | --- |
 | `naver_check_connection` | 본문을 읽지 않고 계정과 읽기 전용 접근 확인 |
 | `naver_list_folders` | 조회 가능한 메일함 목록 |
-| `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 날짜, 안 읽은 메일 조건 검색 |
+| `naver_search_mail` | 본문/전체 텍스트, 제목, 발신자, 수신자, 날짜, 안 읽은 메일 조건 검색 |
 | `naver_read_mail` | 검색에서 받은 `message_ref`로 본문 읽기 |
 
+### 한 메일함에서 검색하고 본문 읽기
+
+> 보관함에서 2026년 10월에 team@example.com으로 온 안 읽은 메일 중 제목에
+> ‘일정’이 있는 메일을 찾아 줘. 본문을 읽고 회의 시간을 정리해 줘.
+> 제목·발신자·날짜·메시지 참조를 붙이고 읽지 못한 부분도 알려 줘.
+
+`naver_search_mail`에 전달할 인수 예시입니다. 실제 메일함 이름은
+`naver_list_folders`로 확인하세요.
+
+```json
+{
+  "folder": "보관함",
+  "recipient": "team@example.com",
+  "subject": "일정",
+  "since": "2026-10-01",
+  "before": "2026-11-01",
+  "unread_only": true
+}
+```
+
+- 한 번에 한 메일함을 검색합니다. 기본값은 `INBOX`입니다.
+  `sender`는 From, `recipient`는 To(참조·숨은참조 제외), `subject`는 제목의
+  부분 문자열입니다. `unread_only`가 기본값인 false이면 읽음 여부로 제한하지 않습니다.
 - 검색 조건은 AND로 결합합니다. `query`는 일반 문자열이며 Gmail 검색 문법이 아닙니다.
 - `since`는 포함, `before`는 제외하는 `YYYY-MM-DD` 날짜입니다. 기준은 IMAP 수신일입니다.
 - 결과는 UID 내림차순(메일함에 도착한 순서)입니다. 다음 페이지는 같은 조건과
-  `next_before_uid`를 사용합니다. 새로 도착한 메일은 첫 페이지를 새로 검색하면 보입니다.
-- 한 번에 최대 30개 헤더, 본문은 원본 최대 1 MiB·텍스트 최대 40,000자입니다.
-  초과하면 잘림을 명시합니다. 큰 첨부파일이 앞에 있는 메일은 본문이 포함되지 않을 수 있습니다.
+  계정·메일함을 유지하고 `next_before_uid`를 `before_uid`로 넘기세요.
+  `has_more`는 남은 페이지, `skipped_disappeared`는 조회 중 사라진 건수입니다.
+  새로 도착한 메일은 첫 페이지를 새로 검색하면 보입니다.
+- 검색은 헤더만 반환합니다. `headers_may_be_truncated`는 헤더 잘림 가능성,
+  `date_header`는 메시지의 Date, `received_at`은 서버 수신 시각입니다.
+  `has_attachments`, 수신 시각, 읽음 여부의 null은 미확인입니다.
+- 본문 요약 전 `messages`에서 선택한 `message_ref`를 그대로 `naver_read_mail`에 전달하세요.
+  원본은 최대 1 MiB(`max_raw_bytes`), 텍스트는 `max_chars` 기본 20,000자
+  (1,000~40,000자)입니다. `raw_truncated`는 원본 잘림, `body_truncated`는
+  원본 또는 텍스트 잘림을 나타냅니다. `body_available`이 false면 본문을 확인하지 못했습니다.
+  큰 첨부파일이 앞에 있는 메일은 본문이 포함되지 않을 수 있습니다.
+
+### 기존 호출 변경점과 오류
+
+두 도구 이름과 기존 v2 메시지 참조를 유지합니다. 검색 `limit`은 기본 10건에서
+20건으로, 최대 30건에서 100건으로 늘었습니다. 이전 결과 수를 원하면 10을 명시하세요.
+알 수 없는 인수, 문자열로 보낸 숫자·불리언, 잘못된 날짜와 범위는 거부합니다.
+
+실패하면 MCP `isError`가 true이고 `structuredContent`에 `code`와 한국어 `message`가
+있습니다. `invalid_input`이면 인수를 고치세요. `invalid_reference`(형식 오류),
+`account_mismatch`(다른 계정), `stale_reference`(메일함 또는 메시지 식별 정보 변경),
+`message_missing`(이동·삭제)이면 현재 메일 계정에서 다시 검색하세요.
+`request_failed` 등 조회 실패는 검색 결과 0건과 구분하세요.
+
+### 데이터 처리와 읽기 전용 범위
+
 - 한글 MIME 제목, UTF-8/EUC-KR 본문, HTML 본문을 처리합니다. 한글 서버 검색은
   네이버의 UTF-8 SEARCH 지원 여부에 따르며 실패를 빈 결과로 바꾸지 않습니다.
 - 첨부파일은 분석하지 않습니다. HTML의 외부 이미지·링크를 요청하지 않습니다.

@@ -280,6 +280,8 @@ def test_installed_environment_errors(installed_cli, tmp_path, caplog, hooks, pa
     assert not password or password not in result.stdout + result.stderr
 
     async def check(session, initialized):
+        invalid = await session.call_tool("naver_read_mail", {"message_ref": "bad"})
+        assert invalid.structuredContent["code"] == "invalid_reference"
         response = await session.call_tool("naver_check_connection")
         assert response.isError
         output = response.model_dump_json()

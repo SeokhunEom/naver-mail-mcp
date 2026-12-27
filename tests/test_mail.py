@@ -24,6 +24,7 @@ def test_korean_search_is_structured_and_read_only(connected):
     result = service.search(
         query='회의 "자료"',
         sender="sender@example.com",
+        recipient='김 "팀"',
         subject="일정",
         since="2026-10-01",
         before="2026-11-01",
@@ -41,6 +42,8 @@ def test_korean_search_is_structured_and_read_only(connected):
         '회의 "자료"',
         "FROM",
         "sender@example.com",
+        "TO",
+        '김 "팀"',
         "SUBJECT",
         "일정",
         "SINCE",
@@ -147,8 +150,8 @@ def test_malformed_references_never_connect(connected, reference):
 
 def test_cross_account_reference_is_rejected(connected):
     client, service = connected
-    ref = _reference("another@naver.com", "INBOX", 700, 13)
-    with pytest.raises(MailError, match="현재 계정"):
+    ref = _reference("another@naver.com", "INBOX", 700, 13, "a" * 64)
+    with pytest.raises(MailError, match="account_mismatch"):
         service.read(ref)
     assert not client.calls
 
@@ -166,7 +169,7 @@ def test_read_of_deleted_message(connected):
     [
         {"query": "text\r\nSTORE 1 +FLAGS \\Seen"},
         {"folder": "INBOX\n"},
-        {"limit": 31},
+        {"limit": 101},
         {"limit": True},
         {"since": "2026-02-30"},
         {"since": "2026-1-1"},
@@ -267,3 +270,16 @@ def test_account_normalization(value):
 
 def test_password_not_in_repr():
     assert "secret" not in repr(Credentials("reader@naver.com", "secret"))
+
+
+def test_long_folder_reference_round_trips(connected):
+    _, service = connected
+    folder = "가" * 500
+    ref = service.search(folder=folder)["messages"][0]["message_ref"]
+    assert service.read(ref)["folder"] == folder
+
+
+def test_header_display_limit_is_disclosed(connected):
+    client, service = connected
+    client.raw = sample_mail(subject="a" * 2001)
+    assert service.search()["messages"][0]["headers_may_be_truncated"]
