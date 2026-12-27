@@ -16,7 +16,7 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 
 ## 빠른 시작
 
-**시험판 후보 `0.1.0rc2`** · [GitHub Releases](https://github.com/SeokhunEom/naver-mail-mcp/releases)에
+**시험판 `0.1.0rc2`** · [GitHub Releases](https://github.com/SeokhunEom/naver-mail-mcp/releases)에
 `v0.1.0rc2`과 배포 파일이 모두 보일 때만 [고정 버전 설치](#산출물-설치)를 사용하세요.
 게시 전이거나 접근 권한이 없으면 아래 소스 설치를 사용하세요.
 [macOS·Codex CLI 검증](docs/macos-codex.md)에서 발견한 rc1의 일부 Base64 첨부 저장 오류를 rc2에서 수정했습니다.
@@ -193,6 +193,10 @@ naver-mail config
 일반 설정 파일을 한 번에 교체합니다. 이 시점부터 MCP는 새 메일 계정을 사용합니다.
 기존 검색 결과는 새 계정에서 사용할 수 없으므로 다시 검색하세요.
 `config`는 일반 설정의 메일 주소, 버전, 출처만 표시합니다. 키체인과 네이버 연결은 검사하지 않습니다.
+
+기존 키체인 항목은 Python 실행 파일이 바뀌면 macOS가 접근 승인을 다시 요청할 수 있습니다.
+`diagnosis_timeout`이 표시되면 요청한 앱과 항목을 확인하고 승인한 뒤 진단을 다시 실행하세요.
+[macOS 검증 기록](docs/macos-codex.md)에서는 기존 항목에 접근할 수 있었던 Python 3.13을 사용했습니다.
 
 ### 기존 개인용 macOS 연결 이관
 
@@ -527,6 +531,8 @@ naver-mail config downloads
 naver-mail config downloads --folder "$HOME/견적서" --max-mib 10
 ```
 
+- macOS에서 처음 저장할 때 AI 앱의 다운로드 폴더 접근 요청을 확인하세요.
+  시간 초과 후에는 완료 파일이 이미 생겼는지 확인한 뒤 다시 시도하세요.
 - 기본값은 사용자 다운로드 폴더 아래 `Naver Mail`입니다. 위치를 찾지 못하면
   `--folder`로 본인의 절대경로를 지정하세요. Windows PowerShell 예시는
   `naver-mail config downloads --folder "$HOME\견적서"`입니다.

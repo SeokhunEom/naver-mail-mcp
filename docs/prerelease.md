@@ -8,7 +8,7 @@
 
 | OS | 보안 저장소 | AI 연결 대상 | 실제 설치·인증·호출 |
 | --- | --- | --- | --- |
-| macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | rc2 검증 전 · [rc1과 로컬 수정본 기록](macos-codex.md) |
+| macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | [rc2 게시본 인증·조회·기본 및 지정 폴더 저장 통과](macos-codex.md) · Python 3.13.18, 신규 설정 보류 |
 | Windows | Credential Manager | Claude Desktop | 미검증 |
 | Ubuntu GNOME | GNOME Keyring | Claude Code | 미검증 |
 
