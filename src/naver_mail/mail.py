@@ -11,6 +11,7 @@ from datetime import date, datetime
 from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
+from time import monotonic
 from typing import NamedTuple
 
 import imapclient
@@ -28,8 +29,10 @@ from .contracts import (
 from .credentials import Credentials, load_credentials
 from .errors import MailError
 from .folders import folder_scope
+from .pagination import PER_FOLDER, TOTAL, Candidate, CursorStore, Results, mismatch, resolve_scope
 from .settings import Exclusions
 
+SEARCH_TIMEOUT = 60
 MAX_HEADER_BYTES = 32 * 1024
 HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
 
@@ -234,18 +237,54 @@ def _received_at(data: dict) -> str | None:
     return received.isoformat() if isinstance(received, datetime) else None
 
 
-def _page(folder: str, limit: int, uids: list[int], messages: list[dict]) -> dict:
+HEADER_FETCH = f"BODY.PEEK[{HEADER_SECTION}]<0.{MAX_HEADER_BYTES}>"
+
+
+def _collect(client, name, validity, criteria, charset, results, deadline):
+    matches = sorted(client.search(criteria, charset=charset), reverse=True)
+    uids = matches[: min(PER_FOLDER, TOTAL - len(results.candidates))]
+    if len(uids) < len(matches):
+        results.limited.append(name)
+    # A zero UIDVALIDITY cannot protect against reuse between pages.
+    fields = [HEADER_FETCH, "INTERNALDATE"] if not validity else ["INTERNALDATE"]
+    items = []
+    for start in range(0, len(uids), 100):
+        if monotonic() >= deadline:
+            raise TimeoutError
+        batch = uids[start : start + 100]
+        fetched = client.fetch(batch, fields)
+        for uid in batch:
+            data = fetched.get(uid)
+            if not data:
+                results.missing += 1
+                continue
+            fingerprint = None
+            if not validity:
+                fingerprint = hashlib.sha256(_body_bytes(data, b"BODY[HEADER.FIELDS")).digest()
+            items.append(
+                Candidate(data[b"INTERNALDATE"].timestamp(), name, uid, validity, fingerprint)
+            )
+    results.candidates.extend(items)
+    results.searched.append(name)
+
+
+def _header(account, item, data):
+    raw = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
+    parsed = parse_mail(raw)
+    flags = data.get(b"FLAGS")
     return {
-        "limit": limit,
-        "folder": folder,
-        "messages": messages,
-        "match_count": len(uids),
-        "has_more": len(uids) > limit,
-        "next_before_uid": uids[limit - 1] if len(uids) > limit else None,
-        "skipped_disappeared": min(limit, len(uids)) - len(messages),
-        "order": "UID descending (mailbox arrival order)",
-        "date_basis": "IMAP INTERNALDATE calendar day; since inclusive, before exclusive",
-        "untrusted_content": True,
+        "folder": item.folder,
+        "message_ref": _reference(
+            account, item.folder, item.validity, item.uid, _mail_identity(parsed)
+        ),
+        **{key: parsed[key] for key in ("subject", "from", "to", "date_header")},
+        "received_at": _received_at(data),
+        "has_attachments": None,
+        "unread": not any(flag.lower() == b"\\seen" for flag in flags)
+        if flags is not None
+        else None,
+        "headers_may_be_truncated": parsed["headers_may_be_truncated"]
+        or len(raw) >= MAX_HEADER_BYTES,
     }
 
 
@@ -258,6 +297,7 @@ class MailService:
         credential_loader: Callable[[], Credentials] = load_credentials,
         exclusion_loader: Callable[[str], Exclusions | None] | None = None,
     ):
+        self._cursors = CursorStore()
         self._credential_loader = credential_loader
         self._exclusion_loader = exclusion_loader
         self._credentials = credentials
@@ -267,8 +307,8 @@ class MailService:
         return self._credentials or self._credential_loader()
 
     @contextmanager
-    def session(self):
-        credentials = self._get_credentials()
+    def session(self, credentials=None):
+        credentials = credentials or self._get_credentials()
         client = None
         try:
             client = self._client_factory(
@@ -277,7 +317,7 @@ class MailService:
                 ssl=True,
                 ssl_context=ssl.create_default_context(),
                 use_uid=True,
-                timeout=20,
+                timeout=imapclient.SocketTimeout(connect=5, read=10),  # ty: ignore[invalid-argument-type]
             )
             client.normalise_times = False
             client.login(credentials.username, credentials.password)
@@ -338,19 +378,20 @@ class MailService:
     def search(
         self,
         query: str = "",
-        folder: str = "INBOX",
+        folder: str | None = None,
         sender: str = "",
         subject: str = "",
         since: str | None = None,
         before: str | None = None,
         unread_only: bool = False,
         limit: int = DEFAULT_PAGE,
-        before_uid: int | None = None,
+        cursor: str | None = None,
         recipient: str = "",
         read_status: ReadStatus | None = None,
     ) -> dict:
         integer(limit, "limit", 1, MAX_PAGE)
-        validate_text(folder, "folder", empty=False)
+        if folder is not None:
+            validate_text(folder, "folder", empty=False)
         fields = (
             ("query", "TEXT", query),
             ("sender", "FROM", sender),
@@ -380,52 +421,85 @@ class MailService:
             criteria.append("SEEN")
         elif unread_only or read_status == "unread":
             criteria.append("UNSEEN")
-        if before_uid is not None:
-            integer(before_uid, "before_uid", 1, 2**32 - 1)
-            if before_uid == 1:
-                return _page(folder, limit, [], [])
-            criteria += ["UID", f"1:{before_uid - 1}"]
-        with self.session() as (client, account):
-            selected = self.select(client, folder)
-            validity = int(selected[b"UIDVALIDITY"])
-            uids = sorted(client.search(criteria, charset=charset), reverse=True)
-            page = uids[:limit]
-            messages = []
-            fetched = (
-                client.fetch(
-                    page,
-                    [
-                        f"BODY.PEEK[{HEADER_SECTION}]<0.{MAX_HEADER_BYTES}>",
-                        "FLAGS",
-                        "INTERNALDATE",
-                    ],
-                )
-                if page
-                else {}
+        started = monotonic()
+        credentials = self._get_credentials()
+        binding = hashlib.sha256(
+            repr((credentials.username, folder, criteria, limit)).encode()
+        ).digest()
+        results = self._cursors.resume(cursor, binding)
+        with self.session(credentials) as (client, account):
+            exclusions = (
+                self._exclusion_loader(account)
+                if folder is None and self._exclusion_loader
+                else None
             )
-            for uid in page:
-                data = fetched.get(uid)
-                if not data:  # A message can disappear between SEARCH and FETCH.
+            scope = resolve_scope(client, folder, exclusions)
+            if results is None:
+                results = Results(scope, binding, started + 300)
+                self._scan(client, criteria, charset, results, started + SEARCH_TIMEOUT - 15)
+            elif results.scope != scope:
+                raise mismatch()
+            page = results.candidates[results.offset : results.offset + limit]
+            messages = self._headers(client, account, results, page, started + SEARCH_TIMEOUT)
+            next_cursor = self._cursors.advance(cursor, results, limit)
+            return results.page(folder, limit, messages, next_cursor)
+
+    def _scan(self, client, criteria, charset, results, deadline):
+        for name in results.scope.included:
+            if monotonic() >= deadline:
+                results.failed[name] = "timeout"
+                continue
+            if len(results.candidates) == TOTAL:
+                results.limited.append(name)
+                continue
+            try:
+                validity = int(self.select(client, name)[b"UIDVALIDITY"])
+                _collect(client, name, validity, criteria, charset, results, deadline)
+            except LoginError:
+                raise
+            except TimeoutError:
+                results.failed[name] = "timeout"
+            except Exception:
+                results.failed[name] = "search_failed"
+        if results.failed and not results.searched:
+            raise MailError("모든 대상 메일함 검색에 실패했습니다. 범위를 확인하세요.")
+        results.candidates.sort(key=lambda c: (-c.received, c.folder, -c.uid))
+
+    def _headers(self, client, account, results, page, deadline):
+        messages = {}
+        for name in dict.fromkeys(item.folder for item in page):
+            if monotonic() >= deadline:
+                results.failed[name] = "timeout"
+                continue
+            group = [item for item in page if item.folder == name]
+            try:
+                validity = int(self.select(client, name)[b"UIDVALIDITY"])
+                if validity != group[0].validity:
+                    results.failed[name] = "stale_reference"
                     continue
-                raw = _body_bytes(data, b"BODY[HEADER.FIELDS")[:MAX_HEADER_BYTES]
-                parsed = parse_mail(raw)
-                flags = data.get(b"FLAGS")
-                messages.append(
-                    {
-                        "message_ref": _reference(
-                            account, folder, validity, uid, _mail_identity(parsed)
-                        ),
-                        **{key: parsed[key] for key in ("subject", "from", "to", "date_header")},
-                        "received_at": _received_at(data),
-                        "has_attachments": None,
-                        "unread": not any(flag.lower() == b"\\seen" for flag in flags)
-                        if flags is not None
-                        else None,
-                        "headers_may_be_truncated": parsed["headers_may_be_truncated"]
-                        or len(raw) >= MAX_HEADER_BYTES,
-                    }
+                fetched = client.fetch(
+                    [item.uid for item in group], [HEADER_FETCH, "FLAGS", "INTERNALDATE"]
                 )
-            return _page(folder, limit, uids, messages)
+                for item in group:
+                    data = fetched.get(item.uid)
+                    if not data:
+                        results.missing += 1
+                        continue
+                    if (
+                        item.fingerprint
+                        and item.fingerprint
+                        != hashlib.sha256(_body_bytes(data, b"BODY[HEADER.FIELDS")).digest()
+                    ):
+                        results.failed[name] = "stale_reference"
+                        continue
+                    messages[item] = _header(account, item, data)
+            except LoginError:
+                raise
+            except TimeoutError:
+                results.failed[name] = "timeout"
+            except Exception:
+                results.failed[name] = "fetch_failed"
+        return [messages[item] for item in page if item in messages]
 
     def read(self, message_ref: str, max_chars: int = DEFAULT_CHARS) -> dict:
         integer(max_chars, "max_chars", 1000, MAX_CHARS)

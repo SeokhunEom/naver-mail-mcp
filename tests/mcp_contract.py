@@ -19,7 +19,7 @@ async def assert_mail_tools(session, initialized):
     assert not folders.isError
     scope = folders.structuredContent
     assert scope["scope_status"] == "server"
-    assert scope["search_default"] == "INBOX"
+    assert scope["search_default"] == "all"
     assert {f["name"]: f["included_by_default"] for f in scope["folders"]} == {
         "INBOX": True,
         "보관함": True,
@@ -33,6 +33,20 @@ async def assert_mail_tools(session, initialized):
     assert explicit.structuredContent["folder"] == "삭제 & 보관 "
     result = await session.call_tool("naver_search_mail", {"query": "일정", "limit": 1})
     assert not result.isError
+    first = result.structuredContent
+    assert first["searched_folders"] == ["INBOX", "보관함", "보관함/휴지통", "보낸메일함"]
+    assert first["excluded_folders"] == ["Spam", "삭제 & 보관 "]
+    assert first["match_count"] == 12 and first["scope_complete"]
+    assert first["messages"][0]["folder"] == "INBOX"
+    continuation = {"cursor": first["next_cursor"], "query": "일정", "limit": 1}
+    for changed in ({"query": "other"}, {"folder": "INBOX"}):
+        mismatch = await session.call_tool("naver_search_mail", continuation | changed)
+        assert mismatch.isError and mismatch.structuredContent["code"] == "cursor_mismatch"
+    next_page = await session.call_tool("naver_search_mail", continuation)
+    second = next_page.structuredContent
+    assert second["messages"][0]["message_ref"] != first["messages"][0]["message_ref"]
+    replay = await session.call_tool("naver_search_mail", continuation)
+    assert replay.isError and replay.structuredContent["code"] == "cursor_expired"
     message = result.structuredContent["messages"][0]
     assert message["subject"] == "프로젝트 일정"
     assert message["unread"]
@@ -91,10 +105,8 @@ async def assert_mail_tools(session, initialized):
         assert "private" not in rejected.model_dump_json()
     assert malformed.structuredContent["code"] == "invalid_reference"
 
-    empty = await session.call_tool("naver_search_mail", {"before_uid": 1})
-    assert empty.structuredContent["limit"] == 20
-    assert empty.structuredContent["messages"] == []
-    assert not empty.structuredContent["has_more"]
+    legacy = await session.call_tool("naver_search_mail", {"before_uid": 1})
+    assert legacy.isError and legacy.structuredContent["code"] == "invalid_input"
     for size in (999, 40001):
         rejected = await session.call_tool(
             "naver_read_mail",

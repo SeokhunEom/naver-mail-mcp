@@ -1,4 +1,4 @@
-"""Determine the future all-mail search scope from selectable LIST entries."""
+"""Determine the all-mail search scope from selectable LIST entries."""
 
 from pydantic import ValidationError
 

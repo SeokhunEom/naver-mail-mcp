@@ -30,7 +30,7 @@ def test_korean_search_is_structured_and_read_only(connected):
         before="2026-11-01",
         unread_only=True,
     )
-    assert len(result["messages"]) == 3
+    assert len(result["messages"]) == 12
     assert result["messages"][0]["subject"] == "프로젝트 일정"
     assert "홍길동" in result["messages"][0]["from"]
     assert result["messages"][0]["unread"]
@@ -78,14 +78,13 @@ def test_session_initializes_real_imapclient_literal_sender():
 
 def test_pagination_excludes_new_arrivals_and_preserves_order(connected):
     client, service = connected
-    first = service.search(limit=2)
-    assert first["next_before_uid"] == 12
+    first = service.search(folder="INBOX", limit=2)
+    assert first["next_cursor"]
     client.uids.append(14)
-    second = service.search(limit=2, before_uid=first["next_before_uid"])
+    second = service.search(folder="INBOX", limit=2, cursor=first["next_cursor"])
     assert len(second["messages"]) == 1
     assert second["messages"][0]["message_ref"] != first["messages"][0]["message_ref"]
     assert not second["has_more"]
-    assert not service.search(before_uid=1)["messages"]
 
 
 def test_empty_search_does_not_fetch(connected):
@@ -98,9 +97,9 @@ def test_empty_search_does_not_fetch(connected):
 def test_disappearing_message_is_reported(connected):
     client, service = connected
     client.disappeared.add(13)
-    result = service.search(limit=2)
+    result = service.search(folder="INBOX", limit=2)
     assert result["skipped_disappeared"] == 1
-    assert result["next_before_uid"] == 12
+    assert not result["scope_complete"]
 
 
 def test_read_preserves_unread_and_handles_korean(connected):
@@ -174,7 +173,6 @@ def test_read_of_deleted_message(connected):
         {"since": "2026-02-30"},
         {"since": "2026-1-1"},
         {"since": "2026-11-01", "before": "2026-10-01"},
-        {"before_uid": 0},
     ],
 )
 def test_invalid_arguments_do_not_connect(connected, kwargs):

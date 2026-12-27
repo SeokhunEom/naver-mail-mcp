@@ -1,4 +1,4 @@
-"""Wire models for a single mailbox. Keep the original flat MCP arguments."""
+"""Wire models for mailbox search and reading. Keep the original flat MCP arguments."""
 
 from typing import Annotated, Literal
 
@@ -22,7 +22,7 @@ class Arguments(BaseModel):
 
 class Search(Arguments):
     query: Text = ""
-    folder: Text = Field(default="INBOX", min_length=1)
+    folder: Annotated[Text, Field(min_length=1)] | None = None
     sender: Text = ""
     recipient: Text = ""
     subject: Text = ""
@@ -31,7 +31,7 @@ class Search(Arguments):
     unread_only: bool = False
     read_status: ReadStatus | None = None
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
-    before_uid: UID | None = None
+    cursor: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{32}$")
 
 
 class Read(Arguments):
@@ -51,16 +51,24 @@ class Evidence(BaseModel):
 
 
 class Header(Evidence):
+    folder: str
     unread: bool | None
 
 
 class SearchPage(BaseModel):
-    folder: str
+    folder: str | None
+    searched_folders: list[str]
+    excluded_folders: list[str]
+    unsupported_count: int
+    failed_folders: dict[str, str]
+    limited_folders: list[str]
+    scope_complete: bool
+    warning: str | None
     limit: int = Field(ge=1, le=MAX_PAGE)
     messages: list[Header]
     match_count: int
     has_more: bool
-    next_before_uid: UID | None
+    next_cursor: str | None
     skipped_disappeared: int
     order: str
     date_basis: str
@@ -105,5 +113,5 @@ class FolderScope(BaseModel):
     folders: list[Folder]
     unsupported_count: int
     scope_status: Literal["server", "user", "confirmation_required"]
-    search_default: Literal["INBOX"] = "INBOX"
+    search_default: Literal["all"] = "all"
     untrusted_content: Literal[True] = True

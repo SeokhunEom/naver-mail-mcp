@@ -55,7 +55,7 @@ def setup(migrate: bool) -> None:
             ) from None
         credentials = make_credentials(username, password)
     settings = configure(credentials)
-    print("전체 검색 예정 범위와 제외 대상 확인: naver-mail config folders")
+    print("전체 검색 범위와 제외 대상 확인: naver-mail config folders")
     print(f"설정 완료. {settings.username} 읽기 전용 접근과 보안 저장소 재조회를 확인했습니다.")
 
 
