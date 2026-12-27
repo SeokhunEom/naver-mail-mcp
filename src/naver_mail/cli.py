@@ -8,6 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from . import settings as profile
 from .errors import MailError
+from .guides import GUIDES, connection_guide
 from .settings import normalize_username, read_settings
 
 
@@ -60,7 +61,7 @@ def main() -> None:
     description = "네이버 메일 읽기 전용 MCP"
     serve_help = "표준 입출력(stdio)으로 MCP 서버 실행"
     setup_help = "메일 계정 설정"
-    config_help = "일반 설정 조회 및 AI 등록 안내 출력"
+    config_help = "일반 설정 조회 및 AI 연결 대상 등록 안내 출력"
     env_help = "이 실행에서만 환경변수 사용 (저장하지 않음)"
     env_success = (
         "읽기 전용 접근 확인 완료. 환경변수 값과 출처 선택은 저장하지 않았습니다.\n"
@@ -76,7 +77,7 @@ def main() -> None:
         description = "Read-only Naver Mail MCP"
         serve_help = "Run the MCP server over stdio"
         setup_help = "Configure one mail account"
-        config_help = "Show non-secret settings"
+        config_help = "Show settings or print MCP registration instructions"
         env_help = "Use environment credentials for this invocation only"
         env_success = (
             "Read-only access verified. Nothing was saved.\n"
@@ -98,9 +99,7 @@ def main() -> None:
     server.add_argument("--env", action="store_true", help=env_help)
     config = commands.add_parser("config", help=config_help)
     guide = config.add_subparsers(dest="action").add_parser("print", allow_abbrev=False)
-    guide.add_argument(
-        "--client", required=True, choices=["claude-desktop", "codex", "claude-code", "generic"]
-    )
+    guide.add_argument("--client", required=True, choices=GUIDES)
     wizard = commands.add_parser("setup", help=setup_help, allow_abbrev=False)
     mode = wizard.add_mutually_exclusive_group()
     mode.add_argument("--env", action="store_true", help=env_help)
@@ -124,8 +123,6 @@ def main() -> None:
         try:
             if args.command == "config":
                 if args.action == "print":
-                    from .guides import connection_guide
-
                     output = connection_guide(args.client)
                     try:
                         print(output)
