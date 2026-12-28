@@ -29,6 +29,7 @@ packages = ["src/naver_mail"]
 include = [
     "src/naver_mail", "pyproject.toml", "README.md", "uv.lock",
     "CHANGELOG.md", "docs/prerelease.md", "docs/first-use.md", "docs/attachment-listing.md",
+    "docs/windows-claude-desktop.md",
     "docs/search-pagination.md", "docs/installable-cli.md", ".github/workflows/ci.yml",
 ]
 
