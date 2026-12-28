@@ -141,7 +141,8 @@ class SyntheticBus:
         item = login + "/1"
         if method == "Get":
             assert fields[HeaderFields.path] in (login, item)
-            value = ("b", False) if message.body[1] == "Locked" else ("s", "Login")
+            locked = (root / "store_locked").exists()
+            value = ("b", locked) if message.body[1] == "Locked" else ("s", "Login")
             return new_method_return(message, "v", (value,))
         if method == "OpenSession":
             if message.body[0] != "plain":
@@ -184,7 +185,10 @@ if (root / "linux").exists():
     settings.platform = "linux"
     os.environ["XDG_CONFIG_HOME"] = str(root / "사용자 설정")
     os.environ["XDG_DATA_HOME"] = str(root)
-    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/synthetic"
+    if (root / "store_session").exists():
+        os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    else:
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/synthetic"
     os.environ.pop("PYTHON_KEYRING_BACKEND", None)
     (root / "keyrings").mkdir(exist_ok=True)
     (root / "keyrings/login.keyring").write_bytes(b"GnomeKeyring\n\r\0\n")

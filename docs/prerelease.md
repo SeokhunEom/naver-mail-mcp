@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | macOS 27.2.1 arm64 | 기존 Keychain | Codex CLI 0.180.0 | [rc2 게시본 인증·조회·기본 및 지정 폴더 저장 통과](macos-codex.md) · Python 3.13.18, 신규 설정 보류 |
 | Windows | Credential Manager | Claude Desktop | [실제 세션 미검증 · rc2 확인 절차](windows-claude-desktop.md) |
-| Ubuntu GNOME | GNOME Keyring | Claude Code | 미검증 |
+| Ubuntu GNOME | GNOME Keyring | Claude Code | [실제 세션 미검증 · rc2 등록 검사](linux-claude-code.md) |
 
 다른 조합도 미검증이다. 자동 검사에는 합성 메시지와 대체 저장소만 사용한다.
 실제 검증은 개인 환경에서 한다. 비밀번호, 주소, 메일, 원본 로그, 개인 경로는
