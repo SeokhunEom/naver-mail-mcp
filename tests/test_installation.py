@@ -691,7 +691,8 @@ def test_credential_results_with_legacy_stdout(installed_cli, hooks):
 
 
 @pytest.mark.parametrize("store", ["macos", "windows"])
-def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, store):
+@pytest.mark.parametrize("collision", [False, True], ids=["new", "duplicate"])
+def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, store, collision):
     config = synthetic_profile(hooks, store)
     (hooks / "attachment").touch()
     folder = tmp_path.resolve() / "받은 파일"
@@ -700,7 +701,7 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, s
     original = config.read_bytes()
     existing = folder / "report.bin"
     expected = existing
-    if store == "windows":
+    if collision:
         folder.mkdir(exist_ok=True)
         existing.write_bytes(b"keep")
         expected = folder / "report (1).bin"
@@ -722,7 +723,7 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, s
     _, workspace, env = installed_cli
     cli = (server["command"], workspace, env)
     run_server_check(cli, tmp_path, caplog, download, hooks=hooks, args=server["args"])
-    if store == "windows":
+    if collision:
         assert existing.read_bytes() == b"keep"
     assert expected.read_bytes() == b"Hello\0"
     assert config.read_bytes() == original
