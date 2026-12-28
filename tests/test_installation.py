@@ -18,6 +18,8 @@ from mcp.client.stdio import stdio_client
 from tests.mcp_contract import MAIL_TOOLS, assert_mail_tools
 
 ROOT = Path(__file__).resolve().parents[1]
+AVAILABLE_STORES = ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
+CLAUDE_ADD = ["claude", "mcp", "add", "--transport", "stdio", "--scope", "user"]
 
 
 def run(*args, cwd, env):
@@ -401,9 +403,13 @@ def test_registration_guide(guide_cli, client):
         config = tomllib.loads(code_block(output, "toml"))
         assert config["mcp_servers"]["naver-mail"] == {"command": str(launcher), "args": ["serve"]}
     else:
-        prefix = ["claude", "mcp", "add", "--transport", "stdio", "--scope", "user"]
+        prefix = CLAUDE_ADD
         assert "claude mcp remove --scope user naver-mail" in output
         assert "local" in output and ".mcp.json" in output
+    registration_server(output, prefix, launcher)
+
+
+def registration_server(output, prefix, launcher):
     line = next(line for line in output.splitlines() if line.startswith(" ".join(prefix)))
     if os.name == "nt":
         # Exercise PowerShell's native argument passing with a harmless argv recorder.
@@ -415,6 +421,7 @@ def test_registration_guide(guide_cli, client):
     else:
         argv = shlex.split(line)
     assert argv == [*prefix, "naver-mail", "--", str(launcher), "serve"]
+    return {"command": argv[-2], "args": argv[-1:]}
 
 
 def test_generic_guide(guide_cli):
@@ -586,9 +593,7 @@ def account_command(installed_cli, hooks, *args, error=None):
     return result.stdout
 
 
-@pytest.mark.parametrize(
-    "store", ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
-)
+@pytest.mark.parametrize("store", AVAILABLE_STORES)
 def test_installed_clear(installed_cli, hooks, store):
     config = synthetic_profile(hooks, store)
     ai = hooks / "mcp.json"
@@ -689,9 +694,7 @@ def test_credential_results_with_legacy_stdout(installed_cli, hooks):
     assert not (hooks / "entry").exists()
 
 
-@pytest.mark.parametrize(
-    "store", ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
-)
+@pytest.mark.parametrize("store", AVAILABLE_STORES)
 @pytest.mark.parametrize("collision", [False, True], ids=["new", "duplicate"])
 def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, store, collision):
     config = synthetic_profile(hooks, store)
@@ -709,10 +712,7 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, s
     client = "claude-code" if store == "linux" else "claude-desktop"
     guide = account_command(installed_cli, hooks, "config", "print", "--client", client)
     if client == "claude-code":
-        line = next(line for line in guide.splitlines() if line.startswith("claude mcp add "))
-        argv = shlex.split(line)
-        assert argv[-4:] == ["naver-mail", "--", installed_cli[0], "serve"]
-        server = {"command": argv[-2], "args": argv[-1:]}
+        server = registration_server(guide, CLAUDE_ADD, installed_cli[0])
     else:
         server = json.loads(code_block(guide, "json"))["mcpServers"]["naver-mail"]
 
