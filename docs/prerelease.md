@@ -81,6 +81,43 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
    게시 파일 해시와 태그 커밋, `naver-mail --version`의 `0.1.0rc2`을 대조하고 결과를 남긴다.
    코드·커밋·배포 파일이 달라지면 새 후보로 다시 검증한다.
 
+## 의존성 보안 검토
+
+2026-12-28 기준 main `1831e1c`에서 열린 Dependabot 경고 17건은 권고 9종이다.
+MCP는 선언과 잠금이 모두 1.26.0이어서 권고마다 두 건이다. pydantic-settings는
+선언이 `>=2.5,<2.13`이고 잠금이 2.12.0이다. 경고는 잠금에만 있지만 선언도 수정 버전을 막는다.
+
+| 권고 | pyproject.toml | uv.lock | 최초 수정 | 관련 기능 |
+| --- | ---: | ---: | --- | --- |
+| [GHSA-hvrp-rf83-w775](https://github.com/advisories/GHSA-hvrp-rf83-w775) | 1 | 9 | 1.27.2 | 실험적 작업 조회·취소 |
+| [GHSA-jpw9-pfvf-9f58](https://github.com/advisories/GHSA-jpw9-pfvf-9f58) | 2 | 10 | 1.27.2 | HTTP 세션 인증 |
+| [GHSA-vj7q-gjh5-988w](https://github.com/advisories/GHSA-vj7q-gjh5-988w) | 3 | 11 | 1.28.1 | WebSocket 서버 |
+| [GHSA-84m7-p3x7-pcfv](https://github.com/advisories/GHSA-84m7-p3x7-pcfv) | 4 | 12 | 1.30.0 | Streamable HTTP 세션 누적 |
+| [GHSA-rwrf-2pqf-9j8j](https://github.com/advisories/GHSA-rwrf-2pqf-9j8j) | 5 | 13 | 1.30.0 | 클라이언트의 결과 스키마 외부 참조 |
+| [GHSA-5h93-6whr-6q8j](https://github.com/advisories/GHSA-5h93-6whr-6q8j) | 6 | 14 | 1.30.0 | HTTP 클라이언트 리디렉션 |
+| [GHSA-w4fh-qvv9-3v23](https://github.com/advisories/GHSA-w4fh-qvv9-3v23) | 7 | 15 | 1.30.0 | 서버 토큰 대상 검증 |
+| [GHSA-qx49-fqc8-xw99](https://github.com/advisories/GHSA-qx49-fqc8-xw99) | 17 | 16 | 1.30.0 | OAuth 클라이언트 |
+| [GHSA-4xgf-cpjx-pc3j](https://github.com/advisories/GHSA-4xgf-cpjx-pc3j) | — | 8 | 2.14.2 | NestedSecretsSettingsSource의 심볼릭 링크 처리 |
+
+`naver-mail serve`는 로컬 stdio 서버다. HTTP·WebSocket·OAuth나 실험적 작업 핸들러를
+활성화하지 않는다. 계정 설정은 JSON과 OS 저장소 또는 환경변수를 사용하며
+`NestedSecretsSettingsSource`를 구성하지 않는다. 테스트는 SDK의 `ClientSession`으로
+합성 서버의 결과를 검증하므로 클라이언트 측 수정도 적용한다. 외부 AI 앱의 SDK는 별도다.
+
+두 Dependabot PR은 초기 커밋 `1d71d31` 이후 추가된 OS 의존성과 충돌해 함께 대체한다.
+PR #1은 `pyproject.toml`에서 충돌하며 제안한 MCP 1.30.0을 그대로 채택한다.
+PR #2는 `uv.lock`의 요구사항에서 충돌한다. 잠금 2.14.2는 채택하고 제안 범위
+`>=2.5,<2.15`는 취약 버전도 허용하므로 `>=2.14.2,<2.15`로 좁힌다.
+기존 두 상한은 SDK 1.26의 전방 참조를 설정 라이브러리가 해석할 때 생기는 문제를
+피하기 위한 것이었다. 이번에는 settings 상한만 조정하고 Pydantic은 기존 범위와
+잠금 2.12.5를 유지한다.
+
+**공개 전 확인** — 저장소 관리자가 main 병합 후 24시간 이내에
+[열린 경고](https://github.com/SeokhunEom/naver-mail-mcp/security/dependabot)를 다시 조회한다.
+위 번호·권고·파일별 상태와 새 경고, 병합 커밋, 확인 시각을 PR에 기록한다.
+재확인 전이나 미해결 위험의 조치가 정해지기 전에는 공개를 보류한다.
+잔여 항목은 관리자가 공개 후보 선정 전까지 원인과 수정 계획을 기록하고 근거 없이 닫지 않는다.
+
 ## 의존성과 후속 기록
 
 개발과 테스트 실행기는 `uv sync --locked`를 사용한다. 사용자 설치와 CI 격리 설치는
