@@ -8,6 +8,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 
@@ -36,6 +37,28 @@ def distributions(tmp_path_factory):
     result = run("uv", "build", "--out-dir", str(destination), cwd=ROOT, env=os.environ)
     assert result.returncode == 0, result.stderr
     return destination
+
+
+def test_source_distribution_includes_release_documents(distributions):
+    (sdist,) = distributions.glob("*.tar.gz")
+    with tarfile.open(sdist) as archive:
+        for name in (
+            "README.md",
+            "CHANGELOG.md",
+            "LICENSE",
+            "NOTICE.md",
+            "docs/prerelease.md",
+            "docs/first-use.md",
+            "docs/macos-codex.md",
+            "docs/windows-claude-desktop.md",
+            "docs/linux-claude-code.md",
+        ):
+            document = archive.extractfile(f"{sdist.name.removesuffix('.tar.gz')}/{name}")
+            assert document is not None
+            assert (
+                document.read().decode().splitlines()
+                == (ROOT / name).read_text(encoding="utf-8").splitlines()
+            )
 
 
 @pytest.fixture(scope="session", params=["*.whl", "*.tar.gz"], ids=["wheel", "sdist"])
