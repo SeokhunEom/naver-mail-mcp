@@ -34,11 +34,11 @@ class Step:
 
 
 def check(installed: str | None, use_env: bool, offline: bool) -> Iterator[Step]:
-    from imapclient import IMAPClient, SocketTimeout
+    from imapclient import IMAPClient
     from mcp.server.fastmcp import FastMCP  # noqa: F401
 
     from .credentials import active_settings, credentials_for, environment_credentials
-    from .mail import MailService
+    from .mail import MailService, imap_connector
 
     if not installed:
         raise MailError("[install_failed] naver-mail-mcp를 다시 설치하세요.")
@@ -59,18 +59,10 @@ def check(installed: str | None, use_env: bool, offline: bool) -> Iterator[Step]
             yield Step(stage, "skipped", "오프라인 진단")
         return
 
-    context = ssl.create_default_context()
+    connect = imap_connector(IMAPClient)
     for attempt in range(2):
         try:
-            client = IMAPClient(
-                "imap.naver.com",
-                port=993,
-                ssl=True,
-                use_uid=True,
-                ssl_context=context,
-                # IMAPClient 3.0.1 accepts SocketTimeout despite its float annotation.
-                timeout=SocketTimeout(connect=5, read=10),  # ty: ignore[invalid-argument-type]
-            )
+            client = connect()
             break
         except (TimeoutError, ConnectionResetError):
             if attempt:

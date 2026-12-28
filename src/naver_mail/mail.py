@@ -39,6 +39,24 @@ MAX_HEADER_BYTES = 32 * 1024
 HEADER_SECTION = "HEADER.FIELDS (SUBJECT FROM TO DATE MESSAGE-ID)"
 
 
+def imap_connector(factory: type[imapclient.IMAPClient]) -> Callable[[], imapclient.IMAPClient]:
+    """Share one verified TLS context across attempts for this connection."""
+    context = ssl.create_default_context()
+
+    def connect() -> imapclient.IMAPClient:
+        return factory(
+            "imap.naver.com",
+            port=993,
+            ssl=True,
+            ssl_context=context,
+            use_uid=True,
+            # IMAPClient 3.0.1 accepts SocketTimeout despite its float annotation.
+            timeout=imapclient.SocketTimeout(connect=5, read=10),  # ty: ignore[invalid-argument-type]
+        )
+
+    return connect
+
+
 class IMAPClient(imapclient.IMAPClient):
     """Complete IMAPClient 3.0.1 quoting for our flat SEARCH criteria."""
 
@@ -344,14 +362,8 @@ class MailService:
         credentials = credentials or self._get_credentials()
         client = None
         try:
-            client = self._client_factory(
-                "imap.naver.com",
-                port=993,
-                ssl=True,
-                ssl_context=ssl.create_default_context(),
-                use_uid=True,
-                timeout=imapclient.SocketTimeout(connect=5, read=10),  # ty: ignore[invalid-argument-type]
-            )
+            connect = imap_connector(self._client_factory)
+            client = connect()
             client.normalise_times = False
             client.login(credentials.username, credentials.password)
             # IMAPClient 3.0.1's UTF-8 literal sender accesses this cache directly.
