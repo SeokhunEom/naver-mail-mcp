@@ -83,14 +83,14 @@ def test_installed_help_with_legacy_stdout(installed_cli):
     assert not result.stderr
 
 
-def run_server_check(installed_cli, tmp_path, caplog, check, *, hooks=None, args=()):
+def run_server_check(installed_cli, tmp_path, caplog, check, *, hooks=None, args=("serve",)):
     executable, workspace, env = installed_cli
     if hooks is not None:
         (hooks / "ready").unlink(missing_ok=True)
         env = {**env, "PYTHONPATH": str(hooks)}
     stderr_path = tmp_path / "server.stderr"
     parameters = StdioServerParameters(
-        command=executable, args=["serve", *args], cwd=str(workspace), env=env
+        command=executable, args=list(args), cwd=str(workspace), env=env
     )
 
     async def exercise():
@@ -257,7 +257,7 @@ def test_installed_environment_selection(installed_cli, tmp_path, caplog, hooks)
     assert "serve --env" in legacy.stdout and "environment-secret" not in legacy.stdout
     assert not (hooks / "user/config.json").exists()
     assert not (hooks / "entry").exists()
-    run_server_check(cli, tmp_path, caplog, assert_mail_tools, hooks=hooks, args=["--env"])
+    run_server_check(cli, tmp_path, caplog, assert_mail_tools, hooks=hooks, args=["serve", "--env"])
 
 
 @pytest.mark.parametrize(
@@ -292,7 +292,7 @@ def test_installed_environment_errors(installed_cli, tmp_path, caplog, hooks, pa
         assert not password or password not in output
 
     run_server_check(
-        (executable, workspace, env), tmp_path, caplog, check, hooks=hooks, args=["--env"]
+        (executable, workspace, env), tmp_path, caplog, check, hooks=hooks, args=["serve", "--env"]
     )
 
 
@@ -535,7 +535,12 @@ def test_env_folder_confirmation(installed_cli, tmp_path, caplog, hooks):
         assert response.structuredContent == json.loads(result.stdout)
 
     run_server_check(
-        (executable, workspace, env), tmp_path, caplog, compare, hooks=hooks, args=["--env"]
+        (executable, workspace, env),
+        tmp_path,
+        caplog,
+        compare,
+        hooks=hooks,
+        args=["serve", "--env"],
     )
 
 
@@ -685,13 +690,22 @@ def test_credential_results_with_legacy_stdout(installed_cli, hooks):
     assert not (hooks / "entry").exists()
 
 
-def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog):
+@pytest.mark.parametrize("store", ["macos", "windows"])
+def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, store):
+    config = synthetic_profile(hooks, store)
     (hooks / "attachment").touch()
     folder = tmp_path.resolve() / "받은 파일"
     account_command(installed_cli, hooks, "setup")
     account_command(installed_cli, hooks, "config", "downloads", "--folder", str(folder))
-    config = hooks / "user/config.json"
     original = config.read_bytes()
+    existing = folder / "report.bin"
+    expected = existing
+    if store == "windows":
+        folder.mkdir(exist_ok=True)
+        existing.write_bytes(b"keep")
+        expected = folder / "report (1).bin"
+    guide = account_command(installed_cli, hooks, "config", "print", "--client", "claude-desktop")
+    server = json.loads(code_block(guide, "json"))["mcpServers"]["naver-mail"]
 
     async def download(session, initialized):
         found = await session.call_tool("naver_search_mail", {"query": "일정", "limit": 1})
@@ -703,8 +717,12 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog):
         args["attachment_ref"] = item["attachment_ref"]
         result = await session.call_tool("naver_download_attachment", args)
         assert not result.isError, result
-        assert Path(result.structuredContent["path"]) == folder / "report.bin"
+        assert Path(result.structuredContent["path"]) == expected
 
-    run_server_check(installed_cli, tmp_path, caplog, download, hooks=hooks)
-    assert (folder / "report.bin").read_bytes() == b"Hello\0"
+    _, workspace, env = installed_cli
+    cli = (server["command"], workspace, env)
+    run_server_check(cli, tmp_path, caplog, download, hooks=hooks, args=server["args"])
+    if store == "windows":
+        assert existing.read_bytes() == b"keep"
+    assert expected.read_bytes() == b"Hello\0"
     assert config.read_bytes() == original
