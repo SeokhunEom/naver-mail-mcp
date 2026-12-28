@@ -12,6 +12,9 @@ from tests.fakes import FakeIMAP
 
 @pytest.fixture
 def diagnose(monkeypatch, capsys, tmp_path):
+    # Define the mail client subclass before tests replace its base with a factory.
+    from naver_mail import mail  # noqa: F401
+
     monkeypatch.setattr(settings, "platform", "win32")
     monkeypatch.setattr(settings, "settings_path", lambda: tmp_path / "config.json")
     monkeypatch.setenv("NAVER_MAIL_USERNAME", "private-reader")
