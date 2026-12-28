@@ -2,7 +2,8 @@
 
 로드맵 21번 · 검토 기준 `936154e`
 
-**22번에서는 진단과 조회가 IMAP 클라이언트를 만들 때 쓰는 연결 설정만 한곳에서 관리한다.**
+**22번에서는 진단 테스트의 실행 순서 의존성을 먼저 없앤다.**
+그다음 진단과 조회가 IMAP 클라이언트를 만들 때 쓰는 연결 옵션만 한곳에서 관리한다.
 지금은 접속 시간 제한을 바꾸려면 두 경로를 함께 수정해야 한다. 한쪽만 바꾸면
 진단에 성공한 환경에서도 조회가 더 일찍 끊길 수 있다. 현재 두 값은 일치한다.
 
@@ -18,16 +19,17 @@ ADR-0001에 따라 메일 서버는 읽기 전용이고
 
 | 명령 | 실행 경로와 실패 시 지켜야 할 동작 |
 | --- | --- |
-| `setup` | 숨김 입력 또는 `--migrate`로 읽은 기존 macOS 항목을 [setup.configure](../src/naver_mail/setup.py)에 전달한다. `MailService.check_connection`으로 INBOX를 읽기 전용으로 선택한 뒤 새 항목을 저장하고 다시 읽는다. 기존 설정이 그대로일 때만 `settings.activate`로 교체한다. 중단 시 설정을 다시 읽어 적용 여부를 판별한다. 적용 후 이전 항목 삭제에 실패해도 새 설정은 유효하다. |
+| `setup` | 숨김 입력으로 만든 자격증명을 [setup.configure](../src/naver_mail/setup.py)에 전달한다. `MailService.check_connection`으로 INBOX를 읽기 전용으로 선택한 뒤 새 항목을 저장하고 다시 읽는다. 기존 설정이 그대로일 때만 `settings.activate`로 교체한다. 중단 시 설정을 다시 읽어 적용 여부를 판별한다. 적용 후 이전 항목 삭제에 실패해도 새 설정은 유효하다. |
+| `setup --migrate` | macOS에서 CLI가 `configure(None)`을 호출한다. 유효한 일반 설정이 이미 있어도 `configure`가 기존 키체인 항목을 직접 읽어 위의 검증과 교체 절차를 진행한다. |
 | `setup --env` | [credentials.environment_credentials](../src/naver_mail/credentials.py)로 두 값을 받아 연결만 확인한다. 저장소와 일반 설정을 갱신하지 않는다. |
 | `doctor` | [doctor.check](../src/naver_mail/doctor.py)가 설치 → 설정 → 자격증명 → TLS → 로그인 → 읽기 전용 선택 순으로 결과를 낸다. 기본 경로는 `active_settings`와 `credentials_for`로 설정과 저장 항목의 메일 계정을 대조한다. `--env`는 설정 단계를 건너뛴다. `--offline`은 자격증명 접근까지만 확인한다. |
 | `config print --client …` | [guides.connection_guide](../src/naver_mail/guides.py)가 설치된 실행 파일의 절대 경로와 `serve` 인자를 대상별 형식으로 출력한다. 일시 실행 캐시는 거부한다. 사용자가 직접 등록하며 환경변수 방식을 선택하면 `--env`를 추가한다. 이 단계에서는 로그인하거나 AI 설정을 수정하지 않는다. |
 
 **유지** · 기본 저장소 선택은 `credentials._credential_store`가 맡는다. macOS Keychain,
 Windows 자격증명 저장소와 Linux Secret Service의 차이는 여기서 처리한다.
-일반 설정이 없는 이관 지원 환경에서만 기존 항목을 조회한다. 손상된 설정이나 저장소 오류를
+기본 진단과 조회에서는 일반 설정이 없는 이관 지원 환경에서만 기존 항목을 자동으로 읽는다. 손상된 설정이나 저장소 오류를
 다른 출처로 재시도하면 `test_bad_settings_do_not_fall_back_or_get_overwritten`과
-`test_environment_errors_never_fall_back`이 지키는 계정 선택 규칙을 깨뜨린다.
+`test_environment_errors_never_fall_back`이 지키는 자격증명 출처 선택 규칙을 깨뜨린다.
 등록 안내는 `test_registration_guide`와 `test_desktop_guide`가 설치 경로와 인자 전달을 검사한다.
 
 ## AI 연결 대상이 도구를 호출할 때
