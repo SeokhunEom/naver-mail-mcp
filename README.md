@@ -302,7 +302,7 @@ Join-Path $env:APPDATA 'Claude\claude_desktop_config.json'
 [Ubuntu 패키지 안내](https://packages.ubuntu.com/en/noble/gnome-keyring)에서
 사용자 D-Bus와 로그인 시 키링 잠금을 푸는 PAM 모듈을 함께 확인할 수 있어 선택했습니다.
 다른 Secret Service 제공자, SSH 전용 세션, 컨테이너는 지원 범위에 포함하지 않습니다.
-자동 검사는 합성 D-Bus와 IMAP을 사용합니다. 실제 데스크톱과 네이버·Claude Code 연결은 후속 검증 대상입니다.
+자동 검사는 합성 D-Bus와 IMAP을 사용합니다. [Claude Code 등록 검사와 실제 세션 검증 범위](docs/linux-claude-code.md)를 확인하세요.
 
 1. `gnome-keyring`, `libpam-gnome-keyring`, `dbus-user-session`이 설치되어 있는지 확인하세요.
    빠진 패키지는 Ubuntu에서 `sudo apt install gnome-keyring libpam-gnome-keyring dbus-user-session`으로 설치하고 다시 로그인하세요.
@@ -335,6 +335,31 @@ command -v naver-mail
   평문 파일이나 환경변수로 자동 전환하지 않습니다.
 - `store_missing`, `store_invalid`, `store_mismatch`이면 키링을 확인한 뒤 다시 설정하세요.
   `cleanup_failed`이면 새 설정은 이미 적용됐습니다. 현재 설정의 `entry`는 삭제하지 마세요.
+
+### Linux에서 Claude Code에 등록하기
+
+같은 GNOME 터미널에서 아래 명령을 한 줄씩 실행하세요. 진단에 실패하면 위 안내에 따라
+복구한 뒤 다시 진단하세요.
+
+```sh
+naver-mail doctor --offline
+naver-mail doctor
+naver-mail config print --client claude-code
+```
+
+출력에서 실행 경로가 `command -v naver-mail` 결과와 같은지 확인하고
+`claude mcp add`로 시작하는 `--scope user` 한 줄만 실행하세요. 모든 프로젝트에서
+본인만 쓰는 설정입니다. 기존에 같은 이름이 있다면 덮어쓰지 말고 먼저 확인하세요.
+
+`claude mcp get naver-mail`에서 사용자 범위와 `serve` 인수를 확인하세요.
+신뢰하지 않은 폴더에서 `Not checked`가 나오면 연결 확인 전입니다. 본인이 신뢰하는
+폴더에서 같은 터미널로 Claude Code를 새로 시작하고 `/mcp`에서 연결과 도구를 확인하세요.
+터미널 진단만 성공하면 두 프로세스의 사용자와 D-Bus 세션이 같은지 확인하세요.
+설정 경로를 바꿨다면 `XDG_CONFIG_HOME`과 `XDG_DATA_HOME`도 같아야 합니다.
+
+[첫 검색과 다운로드](#5-첫-검색과-다운로드)를 마치고 해제하려면
+`claude mcp remove --scope user naver-mail`을 실행하고 새 세션에서 확인하세요.
+등록 해제 후에도 키링 항목과 다운로드 파일은 남습니다.
 
 ## 환경변수로 연결
 

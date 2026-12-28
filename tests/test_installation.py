@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -412,8 +413,6 @@ def test_registration_guide(guide_cli, client):
         )
         argv = json.loads(result)
     else:
-        import shlex
-
         argv = shlex.split(line)
     assert argv == [*prefix, "naver-mail", "--", str(launcher), "serve"]
 
@@ -690,7 +689,9 @@ def test_credential_results_with_legacy_stdout(installed_cli, hooks):
     assert not (hooks / "entry").exists()
 
 
-@pytest.mark.parametrize("store", ["macos", "windows"])
+@pytest.mark.parametrize(
+    "store", ["macos", "windows"] + (["linux"] if sys.platform == "linux" else [])
+)
 @pytest.mark.parametrize("collision", [False, True], ids=["new", "duplicate"])
 def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, store, collision):
     config = synthetic_profile(hooks, store)
@@ -705,8 +706,15 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, s
         folder.mkdir(exist_ok=True)
         existing.write_bytes(b"keep")
         expected = folder / "report (1).bin"
-    guide = account_command(installed_cli, hooks, "config", "print", "--client", "claude-desktop")
-    server = json.loads(code_block(guide, "json"))["mcpServers"]["naver-mail"]
+    client = "claude-code" if store == "linux" else "claude-desktop"
+    guide = account_command(installed_cli, hooks, "config", "print", "--client", client)
+    if client == "claude-code":
+        line = next(line for line in guide.splitlines() if line.startswith("claude mcp add "))
+        argv = shlex.split(line)
+        assert argv[-4:] == ["naver-mail", "--", installed_cli[0], "serve"]
+        server = {"command": argv[-2], "args": argv[-1:]}
+    else:
+        server = json.loads(code_block(guide, "json"))["mcpServers"]["naver-mail"]
 
     async def download(session, initialized):
         found = await session.call_tool("naver_search_mail", {"query": "일정", "limit": 1})
@@ -727,3 +735,30 @@ def test_installed_attachment_download(installed_cli, hooks, tmp_path, caplog, s
         assert existing.read_bytes() == b"keep"
     assert expected.read_bytes() == b"Hello\0"
     assert config.read_bytes() == original
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux SecretStorage")
+def test_linux_doctor_recovers_without_replacing_credentials(installed_cli, hooks):
+    config = synthetic_profile(hooks, "linux")
+    account_command(installed_cli, hooks, "setup")
+    original = config.read_bytes()
+    executable, workspace, env = installed_cli
+    for code in ("store_session", "store_locked"):
+        fault = hooks / code
+        fault.touch()
+        result = run(
+            executable,
+            "doctor",
+            "--offline",
+            "--json",
+            cwd=workspace,
+            env={**env, "PYTHONPATH": str(hooks)},
+        )
+        (hooks / "ready").unlink()
+        assert result.returncode == 1
+        assert not result.stderr and "synthetic-secret" not in result.stdout
+        (failed,) = [s for s in json.loads(result.stdout)["steps"] if s["status"] == "failed"]
+        assert (failed["stage"], failed["code"]) == ("credentials", code)
+        fault.unlink()
+        account_command(installed_cli, hooks, "doctor", "--offline")
+        assert config.read_bytes() == original
