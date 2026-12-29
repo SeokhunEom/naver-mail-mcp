@@ -1,6 +1,7 @@
 """Exercise distribution artifacts through their installed public executable."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -76,6 +77,16 @@ def installed_cli(request, distributions, tmp_path_factory):
         "uv", "pip", "install", "--python", str(python), str(artifact), cwd=workspace, env=env
     )
     assert result.returncode == 0, result.stderr
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        packages = run("uv", "pip", "freeze", "--python", str(python), cwd=workspace, env=env)
+        assert packages.returncode == 0, packages.stderr
+        with Path(summary).open("a", encoding="utf-8") as report:
+            print(f"### {artifact.name} · Python {sys.version.split()[0]}", file=report)
+            print("~~~", file=report)
+            for line in packages.stdout.splitlines():
+                if "==" in line:
+                    print(line, file=report)
+            print("~~~", file=report)
     executable = shutil.which("naver-mail", path=str(scripts))
     assert executable is not None, "The distribution must install the naver-mail command"
     return executable, workspace, env
@@ -647,18 +658,28 @@ def test_installed_clear(installed_cli, hooks, store):
 def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
     store = {"win32": "windows", "linux": "linux"}.get(sys.platform, "macos")
     config = synthetic_profile(hooks, store)
-    # Build a distinct, local-only version without editing the checkout or publishing it.
-    source = tmp_path / "다음 버전"
-    shutil.copytree(ROOT / "src", source / "src")
-    shutil.copy(ROOT / "README.md", source)
-    shutil.copy(ROOT / "LICENSE", source)
-    shutil.copy(ROOT / "NOTICE.md", source)
     project = (ROOT / "pyproject.toml").read_text("utf-8")
     version = tomllib.loads(project)["project"]["version"]
-    newer = version + ".post1"
-    (source / "pyproject.toml").write_text(
-        project.replace(f'version = "{version}"', f'version = "{newer}"'), encoding="utf-8"
-    )
+    if supplied := os.environ.get("NAVER_MAIL_PREVIOUS_DIST"):
+        previous_version = "0.1.0rc2"
+        (previous,) = Path(supplied).resolve(strict=True).glob("*.whl")
+        assert hashlib.sha256(previous.read_bytes()).hexdigest() == (
+            "aa4065c07d264eb4ef4129e227d2dee3d3cdc8dec38578742c771d9e4b8e11ea"
+        )
+    else:
+        # Offline development fallback only. CI always supplies the published wheel.
+        previous_version = "0.0.0"
+        source = tmp_path / "이전 버전"
+        shutil.copytree(ROOT / "src", source / "src")
+        for name in ("README.md", "LICENSE", "NOTICE.md"):
+            shutil.copy(ROOT / name, source)
+        (source / "pyproject.toml").write_text(
+            project.replace(f'version = "{version}"', f'version = "{previous_version}"'),
+            encoding="utf-8",
+        )
+        result = run("uv", "build", "--wheel", cwd=source, env=os.environ)
+        assert result.returncode == 0, result.stderr
+        (previous,) = (source / "dist").glob("*.whl")
     bins = tmp_path / "도구 경로"
     env = {
         **os.environ,
@@ -667,8 +688,6 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
         "PYTHONUTF8": "1",
     }
     env.pop("PYTHONPATH", None)
-    result = run("uv", "build", "--wheel", cwd=source, env=env)
-    assert result.returncode == 0, result.stderr
 
     def tool(*args):
         result = run("uv", "tool", *args, cwd=tmp_path, env=env)
@@ -684,18 +703,29 @@ def test_tool_upgrade_and_rollback(distributions, hooks, tmp_path):
         assert command("--version").strip() == f"naver-mail {expected}"
 
     (wheel,) = distributions.glob("*.whl")
-    install(wheel, version)
+    install(previous, previous_version)
     command("setup")
+    folder = tmp_path.resolve() / "받은 파일"
+    folder.mkdir()
+    existing = folder / "report.bin"
+    existing.write_bytes(b"keep")
+    command("config", "downloads", "--folder", str(folder))
+    downloads = config.with_name("downloads.json")
+    location = downloads.read_bytes()
     original = config.read_bytes()
     command("config", "backup")
     command("config", "backup", error="backup_exists")
     backup = config.with_name("config.backup.json")
     assert backup.read_bytes() == original and b"synthetic-secret" not in original
-    install(next((source / "dist").glob("*.whl")), newer)
-    command("doctor", "--offline")
+    (sdist,) = distributions.glob("*.tar.gz")
+    for package in (wheel, sdist):
+        for artifact, expected in ((package, version), (previous, previous_version)):
+            install(artifact, expected)
+            command("doctor", "--offline")
+            assert config.read_bytes() == backup.read_bytes() == original
+            assert downloads.read_bytes() == location and existing.read_bytes() == b"keep"
     future = json.dumps({**json.loads(original), "version": 2})
     config.write_text(future)
-    (sdist,) = distributions.glob("*.tar.gz")
     install(sdist, version)
     for args in [("config", "backup"), ("setup",), ("credentials", "clear")]:
         command(*args, error="config_version")
@@ -789,3 +819,33 @@ def test_linux_doctor_recovers_without_replacing_credentials(installed_cli, hook
         fault.unlink()
         account_command(installed_cli, hooks, "doctor", "--offline")
         assert config.read_bytes() == original
+
+
+def test_candidate_release_contract(distributions):
+    from email.parser import BytesParser
+    from zipfile import ZipFile
+
+    (wheel,) = distributions.glob("*.whl")
+    (sdist,) = distributions.glob("*.tar.gz")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
+    version = project["version"]
+    assert version == "0.1.0"
+    assert wheel.name == f"naver_mail_mcp-{version}-py3-none-any.whl"
+    assert sdist.name == f"naver_mail_mcp-{version}.tar.gz"
+    readme = (ROOT / "README.md").read_text("utf-8")
+    for package in (wheel, sdist):
+        assert f'uv tool install --python 3.11 "./{package.name}"' in readme
+    assert f'uv tool install --python 3.11 --reinstall "./{wheel.name}"' in readme
+    assert f"## v{version} ·" in (ROOT / "CHANGELOG.md").read_text("utf-8")
+    with ZipFile(wheel) as archive:
+        info = f"naver_mail_mcp-{version}.dist-info"
+        metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
+        assert metadata["Version"] == version
+        assert metadata["License-Expression"] == "MIT"
+        assert metadata.get_payload(decode=True).decode().splitlines() == readme.splitlines()
+        for name in ("LICENSE", "NOTICE.md"):
+            assert (
+                archive.read(f"{info}/licenses/{name}").splitlines()
+                == (ROOT / name).read_bytes().splitlines()
+            )
+        assert b"Seokhun Eom" in archive.read(f"{info}/licenses/LICENSE")

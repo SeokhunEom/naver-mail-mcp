@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "naver-mail-mcp"
-version = "0.1.0rc2"
+version = "0.1.0"
 description = "Local read-only Naver Mail MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,7 +33,7 @@ include = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.14,<1", "ty>=0.0.1,<1"]
+dev = ["cryptography==50.0.2", "pytest>=8,<10", "ruff>=0.14,<1", "ty>=0.0.1,<1"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

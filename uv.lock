@@ -453,7 +453,7 @@ wheels = [
 
 [[package]]
 name = "naver-mail-mcp"
-version = "0.1.0rc2"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "imapclient" },
@@ -468,6 +468,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "cryptography" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
@@ -487,6 +488,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "cryptography", specifier = "==50.0.2" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "ruff", specifier = ">=0.14,<1" },
     { name = "ty", specifier = ">=0.0.1,<1" },
