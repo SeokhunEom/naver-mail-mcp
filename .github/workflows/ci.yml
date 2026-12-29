@@ -28,7 +28,7 @@ jobs:
       - name: Check whether private transfer is configured
         id: bundle
         env:
-          ENABLED: ${{ secrets.CANDIDATE_KEY != '' }}
+          ENABLED: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.CANDIDATE_KEY != '' }}
         run: echo "protected=$ENABLED" >> "$GITHUB_OUTPUT"
       - name: Build one pair for all six installations
         if: steps.bundle.outputs.protected == 'true'
@@ -81,22 +81,9 @@ jobs:
         if: needs.build.outputs.protected == 'true'
         env:
           CANDIDATE_KEY: ${{ secrets.CANDIDATE_KEY }}
-        run: uv run --locked python scripts/candidate.py unpack packages.enc dist
-      - name: Verify source and packages
-        if: needs.build.outputs.protected == 'true'
-        working-directory: dist
         shell: bash
         run: |
-          test "$(cat RUN)" = "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          test "$(cat COMMIT)" = "$SOURCE_SHA"
-          uv run --no-project python - <<'PY'
-          import hashlib
-          from pathlib import Path
-          packages = [*Path().glob("*.whl"), *Path().glob("*.tar.gz")]
-          checksums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in packages]
-          if checksums != Path("SHA256SUMS").read_text().splitlines():
-              raise SystemExit("Package checksum mismatch")
-          PY
+          uv run --locked python scripts/candidate.py unpack packages.enc dist "$SOURCE_SHA" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - run: uv sync --locked
       - run: uv run --locked ruff check src scripts tests
       - run: uv run --locked ruff format --check src scripts tests
@@ -129,13 +116,12 @@ jobs:
       - name: Restore the exact distributions
         env:
           CANDIDATE_KEY: ${{ secrets.CANDIDATE_KEY }}
-        run: uv run --locked python scripts/candidate.py unpack packages.enc dist
+        shell: bash
+        run: |
+          uv run --locked python scripts/candidate.py unpack packages.enc dist "$SOURCE_SHA" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Record synthetic checks for the tested bytes
         working-directory: dist
         run: |
-          test "$(cat RUN)" = "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          test "$(cat COMMIT)" = "$SOURCE_SHA"
-          sha256sum -c SHA256SUMS
           source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           {
             echo "v0.1.0 검증 후보 · $SOURCE_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

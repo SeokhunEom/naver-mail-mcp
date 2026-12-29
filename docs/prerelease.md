@@ -66,7 +66,7 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
 ### 담당자
 
 1. 신뢰하는 소스에 한해 저장소의 Actions secret `CANDIDATE_KEY`로 전용 Fernet 키를
-   사용한다. 키 원본은 별도로 안전하게 보관한다. 키가 없는 실행은 각 환경에서
+   사용한다. 키 원본은 별도로 안전하게 보관한다. PR과 main 이외의 브랜치 및 키가 없는 실행은 각 환경에서
    독립 빌드한 회귀 검사만 진행하며 인계할 후보가 없다.
 2. [Package and test](../.github/workflows/ci.yml)의 같은 시도에서 build, 여섯 환경,
    candidate가 모두 성공했는지 확인한다. 각 환경의 요약에 설치된 런타임 의존성이
@@ -75,10 +75,10 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
    전체 작업을 다시 실행한다.
 3. 해당 실행에서 `candidate-전체커밋-실행번호-시도번호`의 `candidate.enc`만 받는다.
    `unverified-시도번호`는 인계하지 않는다. 검증한 커밋에서 키를 비공개 환경변수로
-   주입하고 아래 명령으로 새 폴더에 복원한 뒤 키를 환경에서 제거한다.
+   주입하고 아래 명령으로 새 폴더에 복원한 뒤 키를 환경에서 제거한다. 마지막 인수는 실제 실행 번호와 시도 번호로 바꾼다.
 
    ```sh
-   uv run --locked python scripts/candidate.py unpack candidate.enc .state/verified
+   uv run --locked python scripts/candidate.py unpack candidate.enc .state/verified "$(git rev-parse HEAD)" "실행번호-시도번호"
    ```
 
 4. 실행 요약과 파일을 대조한 뒤 위 여섯 파일만 승인된 참여자에게 비공개로 전달한다.
