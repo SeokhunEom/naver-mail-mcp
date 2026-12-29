@@ -211,7 +211,11 @@ def test_installed_stdio_mail_tools(installed_cli, tmp_path, caplog, mode, hooks
                 timeout=20,
             )
             assert result.returncode == 0, result.stderr
-            assert "reader@naver.com" in result.stdout
+            if command == ["config"]:
+                assert "reader@naver.com" in result.stdout
+            else:
+                assert "설정 완료" in result.stdout
+                assert "reader@" not in result.stdout + result.stderr
             assert "synthetic-secret" not in result.stdout + result.stderr
             (hooks / "ready").unlink()
         assert "synthetic-secret" not in config.read_text()
