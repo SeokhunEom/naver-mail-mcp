@@ -85,7 +85,8 @@ def terminal(tmp_path, monkeypatch, capsys):
 def test_migration_and_replacement(terminal):
     invoke, client, store = terminal
     legacy = store.entries.copy()
-    assert "legacy@naver.com" in invoke("setup", "--migrate")
+    migrated = invoke("setup", "--migrate")
+    assert "설정 완료" in migrated and "legacy@naver.com" not in migrated
     assert client.calls == [("login", "legacy@naver.com"), ("select", "INBOX", True)]
     assert credentials.load_credentials().password == "legacy-secret"
     assert "설정 완료" in invoke("setup", user="Reader")

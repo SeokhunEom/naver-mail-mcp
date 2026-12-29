@@ -16,6 +16,13 @@ from naver_mail.mail import MailService
 from tests.fakes import FakeIMAP, sample_mail
 
 
+def reject_network(event, args):
+    if event in {"socket.getaddrinfo", "socket.connect"}:
+        # Keep evidence even if the mail reader handles the network error.
+        Path(sys.argv[1]).with_suffix(".network").touch()
+        raise OSError("Unexpected network access")
+
+
 def scenario():
     return Path(sys.argv[1]).read_text() if len(sys.argv) > 1 else ""
 
@@ -186,6 +193,7 @@ def simulate_unlink(path, **kwargs):
 
 
 if len(sys.argv) > 1:
+    sys.addaudithook(reject_network)
     os.stat = simulate_stat
     os.fsync = simulate_flush
     os.unlink = simulate_unlink

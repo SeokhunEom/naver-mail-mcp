@@ -132,6 +132,7 @@ def test_attachment_selection_independent_of_body(tmp_path):
         async with session_for(str(state)) as session:
             args, other, *_ = await inbox_references(session)
             read = await session.call_tool("naver_read_mail", args)
+            assert "https://example.invalid/large-file" in read.structuredContent["body"]
             assert read.structuredContent["raw_truncated"]
             assert not read.structuredContent["attachments"]
             tool = "naver_list_attachments"
@@ -164,6 +165,7 @@ def test_attachment_selection_independent_of_body(tmp_path):
             assert stale.isError and stale.structuredContent["code"] == "stale_reference"
 
     asyncio.run(run())
+    assert not state.with_suffix(".network").exists()
 
 
 def test_unknown_metadata_and_invalid_structure(tmp_path):
@@ -257,6 +259,7 @@ def test_download_selected_file(tmp_path):
             assert stale.structuredContent["code"] == "stale_reference"
 
     asyncio.run(run())
+    assert not state.with_suffix(".network").exists()
 
 
 async def download(session, args, state, payload, *, encoding="BINARY", size=None, name="a.pdf"):
