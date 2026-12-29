@@ -13,13 +13,13 @@ from pathlib import Path
 from naver_mail import pagination, server
 from naver_mail.credentials import Credentials
 from naver_mail.mail import MailService
-from tests.fakes import FakeIMAP, sample_mail
+from tests.fakes import FakeIMAP, network_marker, sample_mail
 
 
 def reject_network(event, args):
     if event in {"socket.getaddrinfo", "socket.connect"}:
         # Keep evidence even if the mail reader handles the network error.
-        Path(sys.argv[1]).with_suffix(".network").touch()
+        network_marker(Path(sys.argv[1])).touch()
         raise OSError("Unexpected network access")
 
 
