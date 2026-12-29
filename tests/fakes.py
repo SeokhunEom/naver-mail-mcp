@@ -4,6 +4,10 @@ from email.message import EmailMessage
 from imapclient.response_parser import parse_fetch_response
 
 
+def network_marker(state):
+    return state.with_suffix(".network")
+
+
 def sample_mail(subject="프로젝트 일정", body="회의는 내일 오전 10시입니다."):
     mail = EmailMessage()
     mail["Subject"] = subject

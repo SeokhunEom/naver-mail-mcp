@@ -8,6 +8,7 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from tests.fakes import network_marker
 from tests.mcp_contract import assert_mail_tools
 
 
@@ -165,7 +166,7 @@ def test_attachment_selection_independent_of_body(tmp_path):
             assert stale.isError and stale.structuredContent["code"] == "stale_reference"
 
     asyncio.run(run())
-    assert not state.with_suffix(".network").exists()
+    assert not network_marker(state).exists()
 
 
 def test_unknown_metadata_and_invalid_structure(tmp_path):
@@ -259,7 +260,7 @@ def test_download_selected_file(tmp_path):
             assert stale.structuredContent["code"] == "stale_reference"
 
     asyncio.run(run())
-    assert not state.with_suffix(".network").exists()
+    assert not network_marker(state).exists()
 
 
 async def download(session, args, state, payload, *, encoding="BINARY", size=None, name="a.pdf"):
