@@ -6,7 +6,7 @@ Windows 버전·CPU와 Claude Desktop 버전은 미확인이다. 자격 증명 �
 
 ## 확인한 배포본과 자동 검사
 
-[게시된 v0.1.0rc2](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc2)의
+게시된 v0.1.0rc2의
 태그가 가리키는 커밋은 `0aa6ad7141383ae684823ff6db0364e25429d52f`이다.
 두 파일을 다시 받아 계산한 SHA-256이 릴리스 본문과 `SHA256SUMS`에 모두 일치했다.
 
@@ -15,7 +15,7 @@ Windows 버전·CPU와 Claude Desktop 버전은 미확인이다. 자격 증명 �
 | `naver_mail_mcp-0.1.0rc2-py3-none-any.whl` | `aa4065c07d264eb4ef4129e227d2dee3d3cdc8dec38578742c771d9e4b8e11ea` |
 | `naver_mail_mcp-0.1.0rc2.tar.gz` | `e1df10a748054e8c4ee31619a2f6b5749ac1f0f4f8273dcbdb4dfec19c82233d` |
 
-- [후보 CI](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52131690308/attempts/3)의
+- 후보 CI의
   Windows 작업은 Python 3.11과 3.14에서 통과했다.
 - macOS의 Python 3.13.18에서 게시본을 각각 격리 설치했다. 대체 WinCred와 합성 IMAP으로
   설정과 진단을 실행했다. Claude Desktop용 JSON에서 읽은 명령과 인자로 표준 MCP
@@ -29,7 +29,7 @@ Windows 버전·CPU와 Claude Desktop 버전은 미확인이다. 자격 증명 �
 아래는 관찰자용이다. 전용 Windows 사용자와 비민감 테스트 메시지를 준비한다.
 본문과 조회 결과가 AI 서비스에 전달될 수 있음을 참여자와 확인한다.
 
-1. [PowerShell 설치](../README.md#산출물-설치) 전에 위 wheel의 해시를 대조한다.
+1. [PowerShell 설치](../README.md#산출물-설치) 전에 검증할 후보의 wheel 해시를 대조한다.
    [메일 계정 설정](../README.md#windows에서-메일-계정-설정)에서 참여자가 직접
    숨김 입력한다. 설정 성공 후 같은 PowerShell에서 `naver-mail config`로
    `windows-credential-manager`를 확인하고 오프라인·온라인 진단을 각각 실행한다.

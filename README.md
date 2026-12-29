@@ -16,9 +16,10 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 
 ## 빠른 시작
 
-**[시험판 0.1.0rc2](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc2)** ·
-비공개 저장소에 접근할 수 있으면 [고정 버전 설치](#산출물-설치)를 사용하세요.
-macOS에서 기존 키체인과 Codex CLI로 조회와 첨부 저장을 확인했습니다.
+**현재 공개 릴리스는 없습니다.** 아래 절차로 소스에서 설치하세요.
+현재 소스는 과거 시험판과 같은 `0.1.0rc2`를 표시하지만 의존성과 설정 출력이 달라졌습니다.
+재현하려면 버전과 함께 `git rev-parse HEAD` 결과를 기록하세요.
+과거 macOS 시험판 검증에서 기존 키체인과 Codex CLI로 조회와 첨부 저장을 확인했습니다.
 신규 키체인 설정과 Windows·Linux 실제 연결 및 첫 사용자 검증이 남아 정식 릴리스는 보류 중입니다.
 [환경별 검증 범위](docs/prerelease.md) · [첫 사용 검증](docs/first-use.md)
 
@@ -37,7 +38,7 @@ macOS에서 기존 키체인과 Codex CLI로 조회와 첨부 저장을 확인�
 - Windows PowerShell — `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 
 신뢰할 수 있는 빌드 파일을 받았다면 새 터미널에서 [산출물 설치](#산출물-설치) 후 3단계로 이동하세요.
-소스에서 설치하려면 새 터미널에서 `pyproject.toml`이 있는 폴더로 이동해 실행하세요.
+소스에서 설치하려면 이 저장소의 Code 메뉴에서 소스를 내려받고 새 터미널에서 `pyproject.toml`이 있는 폴더로 이동해 실행하세요.
 패키지 요구 사항은 Python 3.11 이상입니다. 이 경로에서는 3.11을 사용합니다.
 
 ```sh
@@ -130,17 +131,10 @@ Python 3.11 이상과 [uv](https://docs.astral.sh/uv/getting-started/installatio
 
 ### 산출물 설치
 
-비공개 저장소에 접근할 수 있는 계정으로 [GitHub CLI](https://cli.github.com/)에
-로그인하고 빈 폴더에서 실행하세요. macOS·Linux 셸과 Windows PowerShell에 공통입니다.
-브라우저로 받으려면 같은 태그의 Assets에서 아래 두 파일을 선택하세요.
-
-```sh
-gh release download v0.1.0rc2 --repo SeokhunEom/naver-mail-mcp --pattern "naver_mail_mcp-0.1.0rc2-py3-none-any.whl" --pattern SHA256SUMS
-```
-
-[해시 확인 명령](#업데이트와-이전-버전-복구)으로 받은 파일의 SHA-256을 계산하세요.
-릴리스 본문 및 `SHA256SUMS`의 해당 파일 값과 모두 일치할 때만 설치하세요.
-다운로드나 검증이 실패하면 중단하세요.
+아래 파일명은 [현재 소스에서 만든 산출물](#소스-설치와-산출물-만들기) 기준입니다.
+직접 빌드했다면 `dist` 폴더에서 실행하세요. 별도로 받은 검증 후보는 제공자가 안내한
+커밋과 [SHA-256](#업데이트와-이전-버전-복구)을 먼저 대조하세요.
+출처나 해시가 불확실하면 설치하지 마세요. 과거 시험판 해시는 현재 빌드에 적용되지 않습니다.
 
 ```sh
 uv tool install --python 3.11 "./naver_mail_mcp-0.1.0rc2-py3-none-any.whl"
@@ -664,8 +658,7 @@ naver-mail config downloads --folder "$HOME/견적서" --max-mib 10
 
 ## 업데이트와 이전 버전 복구
 
-[이전 시험판 rc1](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc1)으로
-돌아가면 일부 Base64 첨부파일 저장이 다시 실패할 수 있습니다. [변경 기록](CHANGELOG.md)을 확인하세요.
+과거 시험판에는 현재의 의존성 보안 수정이 빠져 있습니다. rc1에서는 일부 Base64 첨부파일 저장도 실패할 수 있습니다. [변경 기록](CHANGELOG.md)을 확인하세요.
 
 실행할 때 자동으로 업데이트하지 않습니다. AI 연결 대상과 실행 중인 서버를 종료하고
 설정 작업을 하나씩 진행하세요. 현재 버전과 정상 동작했던 설치 파일을 보관합니다.
@@ -761,6 +754,7 @@ CLI·MCP 진입점에 정적 타입 검사를 적용합니다. 기존 메일 파
 
 ## 기여와 보안 제보
 
-- [소스 설치](#소스-설치와-산출물-만들기) 후 별도 브랜치에서 변경하고 [개발 및 검증](#개발-및-검증)의 검사를 실행하세요. PR에 재현 절차, 변경 이유, 검증한 환경과 미확인 범위를 적으세요. 테스트에는 합성 메시지만 사용하세요.
+- 저장소의 Code 메뉴에서 복제 주소를 복사해 `git clone <주소>`로 내려받고 저장소 루트에서
+  `git switch -c my-change`로 작업 브랜치를 만드세요. [소스 설치](#소스-설치와-산출물-만들기) 후 [개발 및 검증](#개발-및-검증)의 검사를 실행하세요. PR에 재현 절차, 변경 이유, 검증한 환경과 미확인 범위를 적으세요. 테스트에는 합성 메시지만 사용하세요.
 - 보안 문제는 공개 이슈나 PR에 올리지 마세요. 저장소의 Security → Report a vulnerability가 보이면 비공개로 영향 버전·재현 조건·가린 오류 코드만 보내세요. 메뉴가 없으면 저장소 소유자에게 비공개 연락 경로만 요청하고 경로가 확인될 때까지 세부 정보는 공유하지 마세요. 실제 비밀번호·메일·설정 파일은 보내지 마세요.
 - [변경 기록](CHANGELOG.md) · [MIT 라이선스](LICENSE) · [제3자 출처](NOTICE.md) · [첫 사용 검증 양식](docs/first-use.md)
