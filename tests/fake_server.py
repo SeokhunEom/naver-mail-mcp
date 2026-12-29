@@ -193,11 +193,19 @@ def simulate_unlink(path, **kwargs):
 
 
 if len(sys.argv) > 1:
-    sys.addaudithook(reject_network)
     os.stat = simulate_stat
     os.fsync = simulate_flush
     os.unlink = simulate_unlink
 
 client = ChangingMailbox() if len(sys.argv) > 1 else FakeIMAP()
 server.service = MailService(credential_loader=credentials, client_factory=client.factory)
-asyncio.run(server.serve_stdio())
+
+
+async def main():
+    # Windows creates a loopback socket pair when starting the asyncio loop.
+    if len(sys.argv) > 1:
+        sys.addaudithook(reject_network)
+    await server.serve_stdio()
+
+
+asyncio.run(main())
