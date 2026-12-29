@@ -6,7 +6,7 @@
 
 ## 게시본으로 확인한 범위
 
-[게시된 v0.1.0rc2](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc2)의
+게시된 v0.1.0rc2의
 커밋은 `0aa6ad7141383ae684823ff6db0364e25429d52f`이다. 다시 받은 두 파일의
 SHA-256이 릴리스 본문과 `SHA256SUMS`에 모두 일치했다.
 

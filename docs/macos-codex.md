@@ -4,13 +4,13 @@
 
 2026-12-28 KST · macOS 27.2.1 arm64 · Codex CLI 0.180.0 app-server · uv 0.14.0 · Python 3.13.18
 
-- [세 OS 자동 검사](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52131690308/attempts/3)를 통과한 커밋 `0aa6ad7141383ae684823ff6db0364e25429d52f`의 산출물을 게시했다. macOS 실행기 미배정으로 취소된 작업만 재실행했다. 게시 후 wheel과 소스 배포본을 다시 받아 태그 커밋과 두 SHA-256을 대조했다.
+- 세 OS 자동 검사를 통과한 커밋 `0aa6ad7141383ae684823ff6db0364e25429d52f`의 산출물을 게시했다. macOS 실행기 미배정으로 취소된 작업만 재실행했다. 게시 후 wheel과 소스 배포본을 다시 받아 태그 커밋과 두 SHA-256을 대조했다.
 - 게시한 wheel을 별도 설치하고 기존 로그인 키체인으로 오프라인 진단, TLS, 네이버 인증과 읽기 전용 받은메일함 선택을 확인했다. 격리한 Codex에 직접 등록하고 새 스레드에서 도구 6개를 발견했다.
 - 테스트 메시지 검색, 본문 확인, 첨부 목록 조회와 저장을 기본 폴더와 별도 지정 폴더에서 각각 수행했다. 새 파일과 응답은 각각 33바이트였고 원본과 바이트가 일치했다. 각 단계에서 같은 메시지를 다시 검색해 미읽음 유지를 확인했다.
 - 임시 다운로드 설정을 원복하고 등록을 해제했다. 새 스레드에서 해당 서버가 사라졌고 다른 설정과 다운로드 파일은 보존됐다.
 - 기존 키체인을 재사용한 개발자 검증이다. 신규 숨김 입력·저장·재조회와 첫 참여자 검증은 보류했다. Codex 대화형 화면·앱·IDE, Windows와 Linux 실제 세션도 이번 검증 범위 밖이다.
 
-[게시본 및 해시](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc2) · 설치한 wheel의 SHA-256은
+게시본 및 해시 · 설치한 wheel의 SHA-256은
 `aa4065c07d264eb4ef4129e227d2dee3d3cdc8dec38578742c771d9e4b8e11ea`이다.
 
 ## macOS 시간 초과 원인
@@ -26,14 +26,14 @@
 
 | 출처 | 커밋 | wheel SHA-256 |
 | --- | --- | --- |
-| [v0.1.0rc1](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0rc1) | `ef3df654e7541e956f2d2a667481ae43dd653ea6` | `102e1928434c25b33188398a13801929cfa66c7c49571979b939e2d3ce713861` |
+| v0.1.0rc1 | `ef3df654e7541e956f2d2a667481ae43dd653ea6` | `102e1928434c25b33188398a13801929cfa66c7c49571979b939e2d3ce713861` |
 | 로컬 수정본 | `69533d4c27ba7aa8fa1dffb02c1ab16e22237806` | `4fee5af862e9a5106a2eacdfb705b019ec6fb65f95408a74b9ec66de5cf5e266` |
 
 - macOS 27.2.1 (26B131), arm64, 로그인 키체인, Codex CLI 0.180.0, uv 0.14.0.
   Python 3.13.18 두 설치의 의존성이 일치했다. MCP 1.26.0, IMAPClient 3.0.1,
   keyring 25.7.0, pydantic 2.12.5, pydantic-settings 2.12.0을 사용했다.
 - README의 GitHub CLI 다운로드 후 태그 커밋과 릴리스 본문, SHA256SUMS, 계산한
-  wheel 해시를 대조했다. [게시 후보 CI](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52123252904/attempts/3)는
+  wheel 해시를 대조했다. 게시 후보 CI는
   합성 검사다. 소스 배포본은 이 세션에서 설치하지 않았다.
 
 ### rc1 실제 세션에서 관찰한 결과
