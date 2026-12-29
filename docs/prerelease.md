@@ -56,8 +56,9 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
 
 ### 참여자
 
-승인된 비공개 경로에서 wheel과 소스 배포본, `COMMIT`, `RUN`, `SHA256SUMS`,
-`RELEASE.md`를 빈 폴더에 받는다. 안내받은 전체 커밋과 실행 번호·시도 번호를
+안내받은 GitHub Actions 실행에서 `candidate-전체커밋-실행번호-시도번호`를 받아
+빈 폴더에 압축을 푼다. wheel과 소스 배포본, `COMMIT`, `RUN`, `SHA256SUMS`,
+`RELEASE.md`가 있어야 한다. 안내받은 전체 커밋과 실행 번호·시도 번호를
 `COMMIT`, `RUN`과 대조한다. 해당 CI 실행 요약과 `SHA256SUMS`에 적힌 두 파일의
 [SHA-256](../README.md#업데이트와-이전-버전-복구)을 직접 확인한다.
 일치할 때만 그 커밋의 [README](../README.md#빠른-시작)를 따른다.
@@ -65,24 +66,17 @@ CI 입력·로그·산출물·이슈에 남기지 않는다.
 
 ### 담당자
 
-1. 신뢰하는 소스에 한해 저장소의 Actions secret `CANDIDATE_KEY`로 전용 Fernet 키를
-   사용한다. 키 원본은 별도로 안전하게 보관한다. PR과 main 이외의 브랜치 및 키가 없는 실행은 각 환경에서
-   독립 빌드한 회귀 검사만 진행하며 인계할 후보가 없다.
+1. PR과 main에서 한 번 빌드한 wheel과 소스 배포본을 여섯 환경이 함께 검사한다.
+   공개 저장소의 Actions 산출물은 암호화하지 않는다. 개인 설정이나 실제 메일을 포함하지 않는다.
 2. [Package and test](../.github/workflows/ci.yml)의 같은 시도에서 build, 여섯 환경,
    candidate가 모두 성공했는지 확인한다. 각 환경의 요약에 설치된 런타임 의존성이
    기록된다. 빌드 의존성과 개발용 잠금은 구분한다. 실패와 제외는 pytest 로그의
    `-rs` 결과로 확인한다. 부분 재실행은 이전 시도의 중간 파일을 사용할 수 없으므로
    전체 작업을 다시 실행한다.
-3. 해당 실행에서 `candidate-전체커밋-실행번호-시도번호`의 `candidate.enc`만 받는다.
-   `unverified-시도번호`는 인계하지 않는다. 검증한 커밋에서 키를 비공개 환경변수로
-   주입하고 아래 명령으로 새 폴더에 복원한 뒤 키를 환경에서 제거한다. 마지막 인수는 실제 실행 번호와 시도 번호로 바꾼다.
-
-   ```sh
-   uv run --locked python scripts/candidate.py unpack candidate.enc .state/verified "$(git rev-parse HEAD)" "실행번호-시도번호"
-   ```
-
-4. 실행 요약과 파일을 대조한 뒤 위 여섯 파일만 승인된 참여자에게 비공개로 전달한다.
-   키와 중간 파일은 공유하지 않는다. macOS·Codex, Windows·Claude Desktop,
+3. 해당 실행의 후보를 받아 실행 요약과 파일을 대조한다. 중간 산출물인
+   `unverified-시도번호`는 설치하거나 전달하지 않는다.
+4. 참여자에게 같은 실행 링크와 후보 식별자, 해시를 전달한다.
+   macOS·Codex, Windows·Claude Desktop,
    Linux·Claude Code와 첫 사용 검증 모두 같은 식별자와 해시를 기록한다.
    후보가 바뀌면 새 식별자로 자동 검사와 영향받는 실제 검증을 반복한다.
 5. [공개 점검표](publication-checklist.md)와 실제 검증 및 소유자 승인 후에만

@@ -1,50 +1,31 @@
-"""Transfer CI distributions without uploading plaintext to public Actions."""
+"""Verify the distributions from one CI build before testing or handing them off."""
 
 import argparse
 import hashlib
-import io
-import os
 from pathlib import Path
-from zipfile import ZipFile
-
-from cryptography.fernet import Fernet
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="operation", required=True)
-    pack = commands.add_parser("pack")
-    unpack = commands.add_parser("unpack")
-    for command in (pack, unpack):
-        command.add_argument("source", type=Path)
-        command.add_argument("destination", type=Path)
-    unpack.add_argument("commit")
-    unpack.add_argument("run")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("commit")
+    parser.add_argument("run")
     args = parser.parse_args()
-    cipher = Fernet(os.environ["CANDIDATE_KEY"])
-    if args.operation == "pack":
-        buffer = io.BytesIO()
-        with ZipFile(buffer, "w") as archive:
-            for path in sorted(args.source.iterdir()):
-                if path.is_file() and not path.name.startswith("."):
-                    archive.write(path, path.name)
-        with args.destination.open("xb") as output:
-            output.write(cipher.encrypt(buffer.getvalue()))
-    else:
-        payload = cipher.decrypt(args.source.read_bytes())
-        with ZipFile(io.BytesIO(payload)) as archive:
-            if archive.read("COMMIT").decode().strip() != args.commit:
-                raise SystemExit("Unexpected source commit")
-            if archive.read("RUN").decode().strip() != args.run:
-                raise SystemExit("Unexpected workflow attempt")
-            checksums = []
-            for suffix in (".whl", ".tar.gz"):
-                (name,) = [n for n in archive.namelist() if n.endswith(suffix)]
-                checksums.append(f"{hashlib.sha256(archive.read(name)).hexdigest()}  {name}")
-            if checksums != archive.read("SHA256SUMS").decode().splitlines():
-                raise SystemExit("Package checksum mismatch")
-            args.destination.mkdir(mode=0o700, parents=True)
-            archive.extractall(args.destination)
+
+    if (args.source / "COMMIT").read_text().strip() != args.commit:
+        raise SystemExit("Unexpected source commit")
+    if (args.source / "RUN").read_text().strip() != args.run:
+        raise SystemExit("Unexpected workflow attempt")
+
+    checksums = []
+    for pattern in ("*.whl", "*.tar.gz"):
+        packages = list(args.source.glob(pattern))
+        if len(packages) != 1:
+            raise SystemExit(f"Expected exactly one {pattern} package")
+        package = packages[0]
+        checksums.append(f"{hashlib.sha256(package.read_bytes()).hexdigest()}  {package.name}")
+    if checksums != (args.source / "SHA256SUMS").read_text().splitlines():
+        raise SystemExit("Package checksum mismatch")
 
 
 if __name__ == "__main__":
