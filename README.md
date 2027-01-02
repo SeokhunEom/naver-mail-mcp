@@ -17,7 +17,10 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 ## 빠른 시작
 
 [v0.1.0 정식 릴리스](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)에서
-설치 파일과 SHA-256을 확인할 수 있습니다. [변경 기록](CHANGELOG.md) · [검증 결과](docs/candidate-0.1.0.md)
+설치 파일과 SHA-256을 확인할 수 있습니다. [변경 기록](CHANGELOG.md) · [환경별 검증 결과](docs/candidate-0.1.0.md#실제-검증-범위)
+
+Windows 11과 Claude Desktop에서 처음 설정부터 첨부파일 저장까지 확인했습니다.
+macOS와 Codex CLI에서는 기존 키체인으로 확인했고 Ubuntu Desktop과 Claude Code의 실제 연결은 아직 검증하지 못했습니다.
 
 ### 1. 네이버 메일 준비
 
@@ -131,7 +134,7 @@ Python 3.11 이상과 [uv](https://docs.astral.sh/uv/getting-started/installatio
 아래 파일명은 [현재 소스에서 만든 산출물](#소스-설치와-산출물-만들기) 기준입니다.
 직접 빌드했다면 `dist` 폴더에서 실행하세요. 별도로 받은 검증 후보는 제공자가 안내한
 커밋과 [SHA-256](#업데이트와-이전-버전-복구)을 먼저 대조하세요.
-출처나 해시가 불확실하면 설치하지 마세요. 과거 시험판 해시는 현재 빌드에 적용되지 않습니다.
+출처나 해시가 불확실하면 설치하지 마세요. 같은 버전이라도 직접 빌드한 파일에는 릴리스 해시를 적용할 수 없습니다.
 
 ```sh
 uv tool install --python 3.11 "./naver_mail_mcp-0.1.0-py3-none-any.whl"

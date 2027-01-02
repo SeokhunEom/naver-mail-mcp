@@ -27,7 +27,7 @@ packages = ["src/naver_mail"]
 [tool.hatch.build.targets.sdist]
 include = [
     "src/naver_mail", "pyproject.toml", "README.md", "uv.lock",
-    "CHANGELOG.md", "docs/prerelease.md", "docs/publication-checklist.md", "docs/first-use.md", "docs/attachment-listing.md",
+    "CHANGELOG.md", "docs/prerelease.md", "docs/publication-checklist.md", "docs/first-use.md", "docs/candidate-0.1.0.md", "docs/attachment-listing.md",
     "docs/macos-codex.md", "docs/windows-claude-desktop.md", "docs/linux-claude-code.md",
     "docs/search-pagination.md", "docs/installable-cli.md", ".github/workflows/ci.yml",
 ]
