@@ -1,7 +1,7 @@
 # v0.1.0 실제 환경 검증용 후보
 
 26~29번은 아래 [main 실행](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52524566140/attempts/1)의
-같은 후보를 사용한다. 2027-01-02 KST에 아래 두 파일을 재빌드 없이 [v0.1.0](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)으로 게시했다.
+같은 후보를 사용한다. 2027-01-02 15:09:56 KST에 아래 두 파일을 재빌드 없이 [v0.1.0](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)으로 게시했다.
 
 ```text
 candidate-f51692bfa79d347583d99d2defe16f30a71542a4-52524566140-1
@@ -26,15 +26,36 @@ gh run download 52524566140 --repo SeokhunEom/naver-mail-mcp --name candidate-f5
 
 ## 실제 검증 범위
 
-| 티켓 | 확인할 환경 | 상태 |
-| --- | --- | --- |
-| 26 | macOS 로그인 키체인 · Codex | [기존 키체인으로 조회·저장 통과, 신규 설정 보류](#26-macos와-codex-cli) |
-| 27 | Windows Credential Manager · Claude Desktop | [필수 검증 통과](#27-windows와-claude-desktop) |
-| 28 | Ubuntu GNOME Keyring · Claude Code | [실제 세션 미검증](#28-linux와-claude-code) |
-| 29 | [첫 사용자](first-use.md)가 README만 보고 설치부터 연결 해제까지 수행 | 미검증 |
+**2027-01-02 KST · v0.1.0 wheel 기준.** GitHub에 정식 릴리스가 게시됐지만
+[정식 승격 조건](prerelease.md#정식-승격-조건) 중 신규 키체인 설정과 Ubuntu 실제 세션 및 독립적인 첫 사용 검증이 남아 있다.
 
-각 결과에는 후보 식별자와 설치한 파일명·해시를 남긴다. 개인 주소와 비밀번호, 메일 내용, 개인 경로, 원본 로그는 남기지 않는다.
-게시 전까지 검증한 두 파일을 그대로 보관한다. 후보를 교체하면 새 식별자로 자동 검사와 영향받는 실제 검증을 반복한다.
+| 환경 | AI 연결 대상 | 확인한 범위 |
+| --- | --- | --- |
+| macOS 27.3.1 arm64 · 로그인 키체인 | Codex CLI 0.180.0 | [기존 항목으로 Python 3.13에서 조회·저장 통과](#26-macos와-codex-cli). 3.11에서 키체인 조회 시간 초과. 신규 설정 미검증 |
+| Windows 11 26H2 x64 · 자격 증명 관리자 | Claude Desktop 20.12914.0.0 | [신규 설정·인증·조회·저장·등록 해제 통과](#27-windows와-claude-desktop). 선택적 자격증명 삭제 미실행 |
+| Ubuntu Desktop 24.04 LTS amd64 · GNOME Keyring | Claude Code | [로그인 세션 미확보](#28-linux와-claude-code). Debian 12.13 amd64 컨테이너의 Claude Code 2.1.358 등록·해제는 실제 연결 검증에서 제외 |
+
+다른 OS와 AI 연결 대상 조합은 이 후보에서 미검증이다. Windows 참여자는 도움을 받아 진행했으므로
+[독립적인 첫 사용](first-use.md) 성공으로 집계하지 않는다.
+
+## 공개 배포 확인
+
+2027-01-02 KST에 로그인 없이 [공개 저장소](https://github.com/SeokhunEom/naver-mail-mcp)와
+당시 main(`ca60e3a`)의 README·변경 기록·검증 문서 및 릴리스 페이지에 접근했다.
+[v0.1.0-preview.1](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0-preview.1)과
+v0.1.0 태그가 모두 위 후보 커밋을 가리켰다. 두 릴리스의 첨부 파일 세 개는 각각 SHA-256이 같았다.
+
+- 공개 [wheel](https://github.com/SeokhunEom/naver-mail-mcp/releases/download/v0.1.0/naver_mail_mcp-0.1.0-py3-none-any.whl)과
+  [소스 배포본](https://github.com/SeokhunEom/naver-mail-mcp/releases/download/v0.1.0/naver_mail_mcp-0.1.0.tar.gz)을
+  [SHA256SUMS](https://github.com/SeokhunEom/naver-mail-mcp/releases/download/v0.1.0/SHA256SUMS) 및 위 해시와 대조했다.
+  세 파일 모두 별도로 받은 CI 후보와 바이트 단위로 일치했다.
+- macOS 27.3.1 arm64에서 uv 0.14.0과 Python 3.11.18로 두 배포본을 각각 빈 도구 환경에 설치했다.
+  각각 `naver-mail 0.1.0`을 확인하고 표준 MCP 클라이언트로 `serve`에 연결해 도구 6개를 발견했다.
+- wheel 환경에서 [재설치 절차](../README.md#업데이트와-이전-버전-복구)로 해시를 확인한 rc2 wheel을 설치해
+  `0.1.0rc2`를 확인했다. 다시 `0.1.0`으로 복귀해 도구 6개를 확인했다. 이 검사에서는 메일 계정과 저장소를 사용하지 않았다.
+
+게시된 파일에는 후보 커밋 당시 문서가 들어 있다. 이후 main의 문서 수정은 게시 파일에 소급되지 않는다.
+파일이나 해시가 다르면 설치를 중단한다. 후보를 교체하면 새 식별자로 자동 검사와 영향받는 실제 검증을 반복한다.
 
 ## 자동 검사 결과 · 2026-12-29 KST
 

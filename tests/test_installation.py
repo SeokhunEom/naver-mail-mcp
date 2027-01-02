@@ -50,6 +50,7 @@ def test_source_distribution_includes_release_documents(distributions):
             "NOTICE.md",
             "docs/prerelease.md",
             "docs/first-use.md",
+            "docs/candidate-0.1.0.md",
             "docs/macos-codex.md",
             "docs/windows-claude-desktop.md",
             "docs/linux-claude-code.md",
