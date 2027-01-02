@@ -30,7 +30,7 @@ gh run download 52524566140 --repo SeokhunEom/naver-mail-mcp --name candidate-f5
 | --- | --- | --- |
 | 26 | macOS 로그인 키체인 · Codex | 미검증 |
 | 27 | Windows Credential Manager · Claude Desktop | [필수 검증 통과](#27-windows와-claude-desktop) |
-| 28 | Ubuntu GNOME Keyring · Claude Code | 미검증 |
+| 28 | Ubuntu GNOME Keyring · Claude Code | [실제 세션 미검증](#28-linux와-claude-code) |
 | 29 | [첫 사용자](first-use.md)가 README만 보고 설치부터 연결 해제까지 수행 | 미검증 |
 
 각 결과에는 후보 식별자와 설치한 파일명·해시를 남긴다. 개인 주소와 비밀번호, 메일 내용, 개인 경로, 원본 로그는 남기지 않는다.
@@ -81,3 +81,47 @@ macOS 27.2.1 arm64에서 uv 0.14.0과 Python 3.13.18로 두 파일을 각각 격
 | 자격증명 삭제 안내 | 도움말에서 현재 설정에 연결된 항목만 삭제하는 것을 확인했다. 선택 사항인 삭제는 실행하지 않아 삭제 후 `store_missing` 동작은 미검증이다. |
 
 이 결과는 해당 Windows 환경과 후보에 한정한다. AI의 도움을 받아 진행했으므로 29번의 독립적인 첫 사용 검증에는 포함하지 않는다.
+
+## 28. Linux와 Claude Code
+
+**2027-01-02 KST · 실제 세션 미검증.** Ubuntu Desktop 24.04 LTS amd64의 GNOME 암호 로그인
+세션을 사용할 수 없었다. [18번의 rc2 기록](linux-claude-code.md)과 아래 컨테이너 검사는
+이번 후보의 실제 환경 통과 근거에서 제외한다.
+
+### 후보 확인과 격리 검사
+
+25번 산출물을 다시 받아 `COMMIT`과 `RUN`을 확인했다. 위 wheel과 소스 배포본의 SHA-256은
+각각 [후보 식별 정보](#v010-실제-환경-검증용-후보)와 `SHA256SUMS`에 일치했다.
+후보 CI의 [Ubuntu 3.11](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52524566140/job/162502388403)과
+[3.14](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52524566140/job/162502388442) 작업도 통과했다.
+
+Debian 12.13 amd64 컨테이너에서 uv 0.9.30과 Python 3.11.14를 사용했다.
+
+- 두 파일을 각각 격리 설치하고 후보 커밋의 설치 검사 중 Linux와 Claude Code 관련 6건씩 총 12건을 통과했다.
+  합성 D-Bus와 IMAP으로 설정·진단·자격증명 삭제를 확인했다. 세션 누락(`store_session`)과
+  키링 잠김(`store_locked`)을 각각 해소한 뒤 설정 변경 없이 오프라인 진단이 통과했다.
+- 등록 안내에서 추출한 명령으로 표준 MCP 클라이언트가 서버를 실행했다. 검색과 본문·첨부 목록 조회 후
+  한글과 공백이 있는 폴더에 저장했다. 새 파일은 원본과 일치했고 기존 동명 파일과 일반 설정이 유지됐다.
+- 별도로 wheel을 uv tool로 설치했다. 네트워크를 끈 컨테이너에서 일반 사용자로 Claude Code 2.1.358에
+  안내된 명령을 적용했다. `mcp get`에서 개인 범위와 실행 경로 및 `serve`를 확인했다.
+  프로젝트에 `.mcp.json`은 생기지 않았다. 해제 후 목록에 미리 등록한 다른 서버만 남았다.
+  신뢰하지 않은 폴더에서 상태는 `Not checked`였다. Claude Code 대화에서 도구를 호출하지 않았다.
+
+### Ubuntu 참여자 검증 기록표
+
+모든 단계가 미실행이다. [파일 받기](#파일-받기)부터 다시 확인하고 후보 커밋의 한국어 README를 따른다.
+참여자와 조회 결과가 AI 서비스에 전달될 수 있음을 확인하고 전용 테스트 사용자와 비민감 메시지를 사용한다.
+
+| 단계 | 기록할 결과 |
+| --- | --- |
+| 설치 | 날짜·OS 버전·CPU·GNOME 세션·Claude Code·uv·도구 환경 Python 버전과 후보 식별자·설치 파일명·SHA-256 |
+| 설정과 진단 | 사용자 D-Bus 확인, 참여자 직접 숨김 입력, GNOME 로그인 키링 저장·재조회, 오프라인 진단과 네이버 인증 결과 |
+| 복구 | 전용 세션에서만 로그인 키링을 잠가 오프라인 진단 후 즉시 잠금 해제. 별도로 `env -u DBUS_SESSION_BUS_ADDRESS naver-mail doctor --offline` 실행. 각 오류 코드와 정상 환경에서 재진단 결과 |
+| 개인 등록 | 같은 터미널에서 직접 등록하고 새 Claude Code 세션에서 사용자·D-Bus·설정 및 데이터 경로 일치 여부와 `/mcp` 연결·도구 발견 결과 확인 |
+| 미읽음 유지 | 네이버 목록에서 본문을 열지 않고 같은 메시지를 총 5회 확인. 시작 전과 Claude Code의 검색·본문 조회·첨부 목록 조회·다운로드 직후 각각 기록 |
+| 파일 확인 | 지정 폴더의 새 파일 크기와 SHA-256을 원본과 로컬에서 비교한 결과 및 기존 동명 파일 보존 여부 |
+| 등록 해제 | 개인 범위에서 해당 서버만 제거한 뒤 새 세션에서 도구 소멸과 다른 설정·다운로드 파일 보존 확인 |
+| 자격증명 | `naver-mail credentials clear --help`로 삭제 범위 확인. 동의한 테스트 항목만 선택적으로 삭제하고 실행한 경우 오프라인 진단의 `store_missing` 확인 |
+
+실패·건너뜀은 미완료로 남긴다. 개인 주소·비밀번호·메일·경로·원본 로그는 기록하지 않는다.
+후보가 바뀌면 새 식별자로 다시 검증한다.
