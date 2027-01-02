@@ -16,11 +16,13 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 
 ## 빠른 시작
 
-[v0.1.0 정식 릴리스](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)에서
+[v0.1.0 다운로드](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)에서
 설치 파일과 SHA-256을 확인할 수 있습니다. [변경 기록](CHANGELOG.md) · [환경별 검증 결과](docs/candidate-0.1.0.md#실제-검증-범위)
 
 Windows 11과 Claude Desktop에서 처음 설정부터 첨부파일 저장까지 확인했습니다.
-macOS와 Codex CLI에서는 기존 키체인으로 확인했고 Ubuntu Desktop과 Claude Code의 실제 연결은 아직 검증하지 못했습니다.
+macOS와 Codex CLI에서는 Python 3.13으로 기존 키체인 항목을 사용했습니다.
+아래 설치 명령의 Python 3.11에서는 키체인 조회가 시간 초과로 끝났습니다.
+macOS 신규 설정과 Ubuntu Desktop에서의 Claude Code 연결은 아직 검증하지 못했습니다.
 
 ### 1. 네이버 메일 준비
 
@@ -194,7 +196,7 @@ naver-mail config
 
 기존 키체인 항목은 Python 실행 파일이 바뀌면 macOS가 접근 승인을 다시 요청할 수 있습니다.
 `diagnosis_timeout`이 표시되면 요청한 앱과 항목을 확인하고 승인한 뒤 진단을 다시 실행하세요.
-[macOS 검증 기록](docs/macos-codex.md)에서는 기존 항목에 접근할 수 있었던 Python 3.13을 사용했습니다.
+[v0.1.0 macOS 검증 기록](docs/candidate-0.1.0.md#26-macos와-codex-cli)에서 Python 버전별 결과를 확인하세요.
 
 ### 기존 개인용 macOS 연결 이관
 
