@@ -16,14 +16,8 @@ AI 연결 대상에 전달되며 해당 서비스의 처리·보관 정책이 �
 
 ## 빠른 시작
 
-**정식 릴리스는 아직 게시하지 않았습니다.** 현재 소스는 `0.1.0` 검증 후보입니다.
-참여자는 [후보 확인 절차](docs/prerelease.md#후보-확인-절차)에 따라 받은 파일을 사용하세요.
-Git으로 복제했다면 버전과 함께 `git rev-parse HEAD` 결과를 기록하세요.
-ZIP을 사용한다면 먼저 GitHub에서 커밋을 열고 해당 커밋의 소스 화면에서 ZIP을 받으세요.
-이때 커밋 해시도 함께 기록하세요.
-과거 macOS 시험판 검증에서 기존 키체인과 Codex CLI로 조회와 첨부 저장을 확인했습니다.
-신규 키체인 설정과 Windows·Linux 실제 연결 및 첫 사용자 검증이 남아 정식 릴리스는 보류 중입니다.
-[환경별 검증 범위](docs/prerelease.md) · [첫 사용 검증](docs/first-use.md)
+[v0.1.0 정식 릴리스](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)에서
+설치 파일과 SHA-256을 확인할 수 있습니다. [변경 기록](CHANGELOG.md) · [검증 결과](docs/candidate-0.1.0.md)
 
 ### 1. 네이버 메일 준비
 
@@ -39,14 +33,15 @@ ZIP을 사용한다면 먼저 GitHub에서 커밋을 열고 해당 커밋의 소
 - macOS·Linux 터미널 — `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - Windows PowerShell — `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 
-신뢰할 수 있는 빌드 파일을 받았다면 새 터미널에서 [산출물 설치](#산출물-설치) 후 3단계로 이동하세요.
-소스에서 설치하려면 이 저장소의 Code 메뉴에서 소스를 내려받고 새 터미널에서 `pyproject.toml`이 있는 폴더로 이동해 실행하세요.
-패키지 요구 사항은 Python 3.11 이상입니다. 이 경로에서는 3.11을 사용합니다.
+새 터미널에서 [v0.1.0 wheel](https://github.com/SeokhunEom/naver-mail-mcp/releases/download/v0.1.0/naver_mail_mcp-0.1.0-py3-none-any.whl)을
+받은 폴더로 이동하세요. [SHA-256 확인 방법](#업데이트와-이전-버전-복구)에 따라 아래 값과 일치하는지 확인한 뒤 설치하세요.
+
+```text
+cf56fbc7e479e0d801fa1f2d10d94becaecc4151f8540387307f7981b9d9fbb4  naver_mail_mcp-0.1.0-py3-none-any.whl
+```
 
 ```sh
-uv --version
-uv python install 3.11
-uv tool install --python 3.11 .
+uv tool install --python 3.11 "./naver_mail_mcp-0.1.0-py3-none-any.whl"
 naver-mail --version
 ```
 

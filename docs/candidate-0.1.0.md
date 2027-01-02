@@ -1,7 +1,7 @@
 # v0.1.0 실제 환경 검증용 후보
 
 26~29번은 아래 [main 실행](https://github.com/SeokhunEom/naver-mail-mcp/actions/runs/52524566140/attempts/1)의
-같은 후보를 사용한다. 정식 릴리스는 미게시 상태다.
+같은 후보를 사용한다. 2027-01-02 KST에 아래 두 파일을 재빌드 없이 [v0.1.0](https://github.com/SeokhunEom/naver-mail-mcp/releases/tag/v0.1.0)으로 게시했다.
 
 ```text
 candidate-f51692bfa79d347583d99d2defe16f30a71542a4-52524566140-1
