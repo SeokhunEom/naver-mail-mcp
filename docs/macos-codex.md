@@ -1,5 +1,8 @@
 # macOS에서 Codex CLI로 확인한 메일 조회와 첨부 저장
 
+[v0.1.0 실제 검증 결과](https://github.com/SeokhunEom/naver-mail-mcp/blob/main/docs/candidate-0.1.0.md#26-macos와-codex-cli)에서 Python 버전별 진단과
+기존 로그인 키체인으로 확인한 범위를 볼 수 있다. 아래는 이전 시험판 기록이다.
+
 ## v0.1.0rc2 게시 후 실제 검증
 
 2026-12-28 KST · macOS 27.2.1 arm64 · Codex CLI 0.180.0 app-server · uv 0.14.0 · Python 3.13.18
